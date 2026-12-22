@@ -719,7 +719,7 @@ window.CIN_LINES = {"intro": ["歡迎嚟到巢中鴉！樹上面有個雀巢，�
       const n = esc(nameOf(e.p));
       if (e.a === 'peek') return `<div>${n} 偷睇 ${eggName(e.i)} 🍃 <span class="en">peeked at ${LABEL[e.i]}</span></div>`;
       if (e.a === 'claim') return `<div>💬 ${n} 話 ${eggName(e.i)}${e.t ? '係' + EGG[e.t][0] : '：唔講'} <span class="en">${e.t ? 'says ' + LABEL[e.i] + ' is a ' + EGG[e.t][1] : 'says nothing'}</span></div>`;
-      if (e.a === 'swap') return `<div>${n} 換蛋 🔀${e.back ? `，收返 ${e.back} 塊葉` : ''} <span class="en">swapped in secret${e.back ? `, ${e.back} leaf back` : ''}</span></div>`;
+      if (e.a === 'swap') return `<div>${n} 換蛋 🔀${e.back ? `，收返 ${e.back} 塊葉` : ''} <span class="en">swapped in secret${e.back ? `, ${e.back} ${e.back > 1 ? 'leaves' : 'leaf'} back` : ''}</span></div>`;
       return `<div>${n} 翻 ${eggName(e.i)}：${EGG[e.t][0]} ${e.t === 'king' ? '👑' : e.t === 'crow' ? '⚫' : '✓'} <span class="en">revealed a ${EGG[e.t][1]}</span></div>`;
     }).join('') || '<div>雀巢有九隻蛋，開始啦！ <span class="en">Nine eggs. Let the game begin!</span></div>';
   }
@@ -913,7 +913,7 @@ window.CIN_LINES = {"intro": ["歡迎嚟到巢中鴉！樹上面有個雀巢，�
     tell({ a: 'swap', p, i, j, fake, cleared });
     beep('swap'); saveGame(); refresh();
     say(['swap_done'].concat(cleared.length ? ['leaves_back'] : []), true);
-    const c = cover(`<div class="huge">👀</div><h2>換好喇！<br>大家可以打開眼</h2><p>Done. Everyone can open their eyes.<br>${cleared.length ? `嗰兩隻蛋上面 ${cleared.length} 塊葉仔收返 · ${cleared.length} leaf back to the pile` : '冇葉仔要收 · No leaves to take back'}</p>
+    const c = cover(`<div class="huge">👀</div><h2>換好喇！<br>大家可以打開眼</h2><p>Done. Everyone can open their eyes.<br>${cleared.length ? `嗰兩隻蛋上面 ${cleared.length} 塊葉仔收返 · ${cleared.length} ${cleared.length > 1 ? 'leaves' : 'leaf'} back to the pile` : '冇葉仔要收 · No leaves to take back'}</p>
       <div class="row"><button class="primary" id="ok">繼續<small>Continue</small></button></div>`);
     c.querySelector('#ok').onclick = () => { uncover(); afterTurn([]); };
   }
