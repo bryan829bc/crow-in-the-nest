@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>巢中鴉 Crow in the Nest</title>
+<meta name="claude:search" content="A pass-and-play hidden-team deduction game for one iPad and 3 to 8 players. Sparrows and crows share a nest of nine eggs: players secretly peek at eggs and mark them with leaves, swap eggs (or pretend to) while others close their eyes, and reveal nest eggs to see whether three crows turn up. Forest greens and twig browns, Cantonese and English voice guide, computer players. Social deduction party game.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="巢中鴉">
+<meta name="theme-color" content="#16262a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root { --bg: #16262a; --bar: #22363a; --ink: #f6f3ea; --muted: #bfcbc4; --accent: #f2c021; --red: #2e7d4f; --wood: #6b4a2b; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+[hidden] { display: none !important; }
+h2 .dot, #cover .dot { margin-right: 8px; vertical-align: -2px; }
+.bot { font-size: .7em; color: var(--muted); white-space: nowrap; }
+html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at 40% 45%, #2c4a46 0%, var(--bg) 75%); color: var(--ink);
+  font-family: -apple-system, "PingFang HK", "PingFang TC", "Heiti TC", "Noto Sans TC", system-ui, sans-serif;
+  overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; overflow: hidden; }
+body { display: flex; flex-direction: column; height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.en { color: var(--muted); font-size: .78em; font-weight: 400; }
+header.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-height: 58px; background: #0002; }
+header h1 { margin: 0; font-size: 22px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { font: inherit; color: var(--ink); background: #2f4a47; border: 1px solid #4f6f6a; border-radius: 14px; padding: 9px 13px;
+  font-size: 16px; line-height: 1.15; min-height: 48px; min-width: 48px; }
+button small { display: block; font-size: 11px; color: var(--muted); }
+button:active { transform: scale(.96); filter: brightness(1.15); }
+button:disabled { opacity: .38; }
+button.primary { background: var(--red); border-color: #4fa774; font-weight: 600; }
+button.primary small { color: #d8f2e2; }
+#main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 6px 12px 10px; }
+#boardWrap { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#board { width: 100%; height: 100%; touch-action: manipulation; }
+#side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.card { background: #0003; border: 1px solid #ffffff14; border-radius: 18px; padding: 12px 14px; }
+#turnBox .who { font-size: 26px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+#turnBox .lbl { font-size: 14px; color: var(--muted); }
+.dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px #fff6; flex: none; }
+#stats { display: flex; gap: 10px; }
+#stats .card { flex: 1; padding: 10px 12px; }
+#stats .big { font-size: 24px; font-weight: 700; }
+#stats .lbl { font-size: 13px; color: var(--muted); }
+.leaves { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.leaves i { width: 16px; height: 24px; border-radius: 0 100% 0 100%; background: linear-gradient(135deg, #8fd16a, #2e7d32); display: inline-block; transform: rotate(-20deg); }
+.leaves i.on { background: #ffffff22; }
+#actions { display: flex; flex-direction: column; gap: 8px; }
+#actions button { text-align: left; display: flex; align-items: center; gap: 12px; font-size: 20px; padding: 10px 14px; min-height: 64px; }
+#actions button .ic { font-size: 28px; width: 34px; text-align: center; }
+#actions button .tx small { font-size: 13px; }
+#actions button.why { opacity: .45; }
+#pick { display: none; gap: 8px; }
+#pick.show { display: flex; } #pick button { flex: 1; }
+#pickMsg { font-size: 18px; font-weight: 600; }
+#players { display: flex; flex-wrap: wrap; gap: 6px; font-size: 15px; }
+#players .pl { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px 4px 5px; border-radius: 99px; background: #ffffff10; }
+#players .pl .dot { width: 18px; height: 18px; }
+#players .pl.cur { background: #ffffff33; outline: 2px solid var(--accent); }
+#log { font-size: 14px; color: var(--muted); line-height: 1.45; overflow: auto; min-height: 40px; flex: 1; }
+#log div:first-child { color: var(--ink); }
+.egg { cursor: pointer; }
+.egg.dim { opacity: .35; }
+.egg.sel .ring { stroke: var(--accent); stroke-width: 10; animation: pulse .9s ease-in-out infinite; }
+.egg.can .ring { stroke: #fff; stroke-width: 5; stroke-dasharray: 14 10; animation: spin 6s linear infinite; }
+@keyframes pulse { 50% { opacity: .4; } }
+@keyframes spin { to { stroke-dashoffset: -240; } }
+.flip { animation: flip .5s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes flip { 0% { transform: scale(1, .05); } 100% { transform: scale(1, 1); } }
+#toast { position: fixed; left: 50%; top: calc(70px + env(safe-area-inset-top)); transform: translate(-50%, -16px); opacity: 0; pointer-events: none;
+  background: #000d; color: #fff; padding: 12px 20px; border-radius: 16px; font-size: 19px; transition: .25s; max-width: 92vw; text-align: center; z-index: 30; white-space: pre-line; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#cover { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  padding: calc(20px + env(safe-area-inset-top)) 24px calc(20px + env(safe-area-inset-bottom)); text-align: center;
+  background: radial-gradient(ellipse at center, #24403d 0%, #0e1a1b 80%); }
+#cover.show { display: flex; }
+#cover.dark { background: #040a0b; }
+#cover h2 { margin: 0; font-size: 34px; line-height: 1.25; }
+#cover p { margin: 0; font-size: 19px; color: var(--muted); max-width: 640px; line-height: 1.45; }
+#cover .huge { font-size: 76px; }
+#cover .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+#cover button { font-size: 20px; padding: 14px 24px; min-height: 60px; }
+#cover .hold { width: min(360px, 80vw); height: min(360px, 80vw); border-radius: 50%; font-size: 22px; background: #2f4a47; border: 3px dashed #86a8a0;
+  display: flex; align-items: center; justify-content: center; flex-direction: column; touch-action: none; }
+#cover .hold.on { background: #f8f1e2; color: #2b2118; border-style: solid; border-color: var(--accent); }
+#cover .hold svg { width: 70%; height: 70%; }
+#cover .role { font-size: 30px; font-weight: 700; }
+#cover .role.crow { color: #3a3550; } #cover .role.sparrow { color: #a0662a; }
+#cover .hold .sub { font-size: 16px; color: #6a5a48; margin-top: 6px; padding: 0 20px; }
+dialog { border: none; border-radius: 22px; background: #fbf7ee; color: #2b2118; padding: 22px 24px; width: min(600px, 94vw); max-height: 92dvh; overflow: auto; box-shadow: 0 20px 60px #000a; }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin: 0 0 4px; font-size: 26px; }
+dialog h2 small, dialog .en { font-size: 15px; color: #7a6a58; font-weight: 400; }
+dialog h3 { margin: 16px 0 8px; font-size: 17px; }
+dialog button { background: #efe6d4; color: #2b2118; border-color: #d8ccb6; }
+dialog button.primary { background: var(--red); color: #fff; border-color: var(--red); }
+dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8f2e2; }
+.seg { display: flex; gap: 8px; } .seg button { flex: 1; font-size: 17px; padding: 8px 6px; }
+.seg button.on { background: #2b2118; color: #fff; border-color: #2b2118; } .seg button.on small { color: #d8c8b0; }
+#counts button { font-size: 22px; font-weight: 600; }
+.nm { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.nm .num { width: 26px; font-weight: 700; text-align: right; }
+.nm select { font: inherit; font-size: 16px; padding: 9px 8px; border-radius: 12px; border: 1px solid #d8ccb6; background: #fff; color: #2b2118; flex: none; }
+.nm input { flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 9px 12px; border-radius: 12px; border: 1px solid #d8ccb6; background: #fff; -webkit-user-select: text; user-select: text; }
+.opt { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; font-size: 16px; }
+.opt input { width: 24px; height: 24px; flex: none; margin-top: 1px; accent-color: var(--red); }
+.opt small { display: block; color: #7a6a58; font-size: 13px; }
+.drow { display: flex; gap: 10px; margin-top: 18px; } .drow button { flex: 1; }
+.subtitle { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: #a0662a; }
+.hint { font-size: 13px; color: #7a6a58; margin: 6px 0 0; }
+#rulesBody p { margin: 8px 0; line-height: 1.5; } #rulesBody .en { display: block; font-size: 14px; }
+#overList { list-style: none; padding: 0; margin: 10px 0; font-size: 19px; }
+#overList li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #e6dccb; }
+#overList .tag { margin-left: auto; font-weight: 700; } #overList .crow { color: #3a3550; } #overList .sparrow { color: #a0662a; }
+#overTitle.crows { color: #3a3550; } #overTitle.sparrows { color: #a0662a; }
+#whoList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #whoList button { display: flex; align-items: center; gap: 8px; }
+@media (orientation: portrait), (max-width: 900px) {
+  #main { flex-direction: column; }
+  #side { width: auto; flex: none; }
+  #side .row2 { display: flex; gap: 10px; } #side .row2 > * { flex: 1; min-width: 0; }
+  #actions { flex-direction: row; } #actions button { flex: 1; flex-direction: column; text-align: center; gap: 2px; font-size: 18px; padding: 8px 6px; }
+  #actions button .ic { width: auto; }
+  #log { max-height: 66px; flex: none; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>巢中鴉 <span class="en">Crow in the Nest</span></h1>
+  <button id="roleBtn">🪪 身份<small>My role</small></button>
+  <button id="rulesBtn">❓ 玩法<small>Rules</small></button>
+  <button id="muteBtn">🔊 語音<small>Voice on</small></button>
+  <button id="newBtn">↻ 新局<small>New</small></button>
+</header>
+<div id="main">
+  <div id="boardWrap"><svg id="board" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="side">
+    <div class="row2">
+      <div id="turnBox" class="card"><div class="lbl">輪到 <span class="en">Turn</span></div><div class="who" id="turnWho"></div></div>
+      <div id="stats">
+        <div class="card"><div class="lbl">葉仔 <span class="en">Leaves</span></div><div class="big" id="potNum"></div><div class="leaves" id="leaves"></div><div class="lbl" id="leafHint"></div></div>
+        <div class="card"><div class="lbl">雀巢烏鴉 <span class="en">Crows</span></div><div class="big" id="crowNum"></div><div class="lbl" id="leftNum"></div></div>
+      </div>
+    </div>
+    <div class="card" id="actCard">
+      <div id="actions">
+        <button id="aPeek"><span class="ic">👀</span><span class="tx">偷睇<small>Peek · look + leave a leaf</small></span></button>
+        <button id="aSwap"><span class="ic">🔀</span><span class="tx">換蛋<small>Swap · or pretend, eyes closed</small></span></button>
+        <button id="aReveal"><span class="ic">🥚</span><span class="tx">翻蛋<small>Reveal · a nest egg</small></span></button>
+      </div>
+      <div id="pickMsg" hidden></div>
+      <div id="pick"><button id="pickCancel">✕ 取消<small>Cancel</small></button><button id="pickFake">🤫 扮換<small>Pretend</small></button><button id="pickOk" class="primary">✓ 換<small>Swap</small></button></div>
+    </div>
+    <div class="card"><div id="players"></div></div>
+    <div class="card" id="log"></div>
+  </div>
+</div>
+<div id="cover"></div>
+<div id="toast"></div>
+
+<dialog id="setup">
+  <h2>巢中鴉 <small>Crow in the Nest</small></h2>
+  <p class="subtitle">Zac 個蛋 game</p>
+  <p class="hint">一部 iPad 輪流玩，3 至 8 人。 · One iPad, passed around, 3–8 players.</p>
+  <h3>人數 <span class="en">Players</span></h3>
+  <div id="counts" class="seg"></div>
+  <p class="hint" id="sideHint"></p>
+  <h3>名同玩家 <span class="en">Names and players (seat order)</span></h3>
+  <div id="names"></div>
+  <p class="hint" id="botHint"></p>
+  <h3>蛋 <span class="en">Eggs</span></h3>
+  <div id="mixSel" class="seg"><button data-v="std">標準<small>2 烏鴉蛋 + 王蛋</small></button><button data-v="more">多鴉<small>3 烏鴉蛋 + 王蛋</small></button></div>
+  <label class="opt"><input type="checkbox" id="optKnow"><span>烏鴉知邊個係隊友<small>Crows see each other (5+ players)</small></span></label>
+  <label class="opt"><input type="checkbox" id="optMystery"><span>神秘人數<small>Hide how many Crows (one role card is left out)</small></span></label>
+  <h3>語音講解 <span class="en">Voice guide</span></h3>
+  <div id="voiceSel" class="seg"><button data-v="yue">廣東話</button><button data-v="en">English</button><button data-v="both">兩種<small>Both</small></button><button data-v="off">關<small>Off</small></button></div>
+  <div class="drow"><button id="resumeBtn">繼續上一局<small>Resume</small></button><button id="startBtn" class="primary">開始<small>Start</small></button></div>
+</dialog>
+
+<dialog id="rules">
+  <h2>玩法 <small>How to play</small></h2>
+  <div id="rulesBody"></div>
+  <div class="drow"><button id="listenBtn">▶ 聽玩法<small>Listen</small></button><button id="rulesClose" class="primary">明白<small>Got it</small></button></div>
+</dialog>
+
+<dialog id="whoDlg">
+  <h2>邊個想重睇身份？<small>Who wants to check their role?</small></h2>
+  <div id="whoList"></div>
+  <div class="drow"><button id="whoClose">取消<small>Cancel</small></button></div>
+</dialog>
+
+<dialog id="over">
+  <h2 id="overTitle"></h2>
+  <p id="overSub"></p>
+  <ul id="overList"></ul>
+  <div class="drow"><button id="overBoard">睇晒啲蛋<small>See the eggs</small></button><button id="overSetup">改設定<small>Settings</small></button><button id="overAgain" class="primary">再玩<small>Play again</small></button></div>
+</dialog>
+
+<script>
+// 巢中鴉 Crow in the Nest — rules engine (no DOM). Works in the page and in node tests.
+(function (root) {
+  'use strict';
+  const NEST = 6, BRANCH = 3, SLOTS = NEST + BRANCH, LEAVES = 6, WIN_CROWS = 3;
+  // standard: 6 sparrow + 2 crow + 1 king crow (counts 2). more crows: 5 + 3 + 1.
+  const eggSet = more => more ? ['sparrow', 'sparrow', 'sparrow', 'sparrow', 'sparrow', 'crow', 'crow', 'crow', 'king']
+    : ['sparrow', 'sparrow', 'sparrow', 'sparrow', 'sparrow', 'sparrow', 'crow', 'crow', 'king'];
+  const CROWS = { sparrow: 0, crow: 1, king: 2 };
+  const SIDE = { 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 3 }; // how many players are crows
+
+  function shuffle(a, rng) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // opts: { mystery: bool, more: bool }
+  function newGame(n, opts, rng) {
+    rng = rng || Math.random; opts = opts || {};
+    if (!(n >= 3 && n <= 8)) throw new Error('players 3-8');
+    const s = SIDE[n];
+    let roles;
+    do {
+      const pool = [];
+      const size = opts.mystery ? n + 1 : n;
+      for (let i = 0; i < size; i++) pool.push(i < s ? 'crow' : 'sparrow');
+      roles = shuffle(pool, rng).slice(0, n);
+    } while (!roles.includes('crow'));
+    return {
+      v: 1, n, mystery: !!opts.mystery, more: !!opts.more, roles,
+      slots: shuffle(eggSet(!!opts.more), rng).map(t => ({ t, open: false, mark: -1 })),
+      pot: LEAVES,   // leaves not on any egg
+      swaps: 0,      // swaps done so far (real or pretend; nobody else can tell)
+      turn: Math.floor(rng() * n), moves: 0,
+      over: null,    // 'crows' | 'sparrows'
+      log: []
+    };
+  }
+
+  const marksOnEggs = st => st.slots.filter(s => s.mark >= 0).length;
+  const crowsInNest = st => st.slots.slice(0, NEST).reduce((h, s) => h + (s.open ? CROWS[s.t] : 0), 0);
+  const nestLeft = st => st.slots.slice(0, NEST).filter(s => !s.open).length;
+  const inNest = i => i >= 0 && i < NEST;
+
+  function canPeek(st) { return !st.over && st.pot > 0 && st.slots.some(s => !s.open && s.mark < 0); }
+  function canSwap(st) { return !st.over && st.slots.filter(s => !s.open).length >= 2; }
+  function canReveal(st) { return !st.over && marksOnEggs(st) === 0 && nestLeft(st) > 0; }
+  function why(st, act) {
+    if (st.over) return 'over';
+    if (act === 'peek') return st.pot <= 0 ? 'peek_none' : 'peek_full';
+    if (act === 'reveal') return 'reveal_blocked';
+    return '';
+  }
+  function peekable(st, i) { const s = st.slots[i]; return !!s && !s.open && s.mark < 0; }
+  function nextTurn(st) { st.turn = (st.turn + 1) % st.n; st.moves++; }
+
+  function peek(st, i) {
+    if (!canPeek(st)) throw new Error('cannot peek');
+    if (!peekable(st, i)) throw new Error('bad egg');
+    const s = st.slots[i];
+    s.mark = st.turn; st.pot--;
+    st.log.push({ p: st.turn, a: 'peek', i });
+    nextTurn(st);
+    return s.t;
+  }
+
+  // swap two unrevealed eggs; fake = put them back where they were. Leaves on both eggs go back to the pile.
+  function swap(st, i, j, fake) {
+    if (!canSwap(st)) throw new Error('cannot swap');
+    if (i === j || !st.slots[i] || !st.slots[j] || st.slots[i].open || st.slots[j].open) throw new Error('bad pair');
+    for (const k of [i, j]) if (st.slots[k].mark >= 0) { st.slots[k].mark = -1; st.pot++; }
+    if (!fake) { const t = st.slots[i].t; st.slots[i].t = st.slots[j].t; st.slots[j].t = t; }
+    st.swaps++;
+    st.log.push({ p: st.turn, a: 'swap' }); // others had their eyes closed: which eggs, and whether they moved, stays secret
+    nextTurn(st);
+  }
+
+  function reveal(st, i) {
+    if (!canReveal(st)) throw new Error('cannot reveal');
+    if (!inNest(i) || st.slots[i].open) throw new Error('bad egg');
+    const s = st.slots[i];
+    s.open = true;
+    st.log.push({ p: st.turn, a: 'reveal', i, t: s.t });
+    if (crowsInNest(st) >= WIN_CROWS) st.over = 'crows';
+    else if (nestLeft(st) === 0) st.over = 'sparrows';
+    if (!st.over) nextTurn(st);
+    return s.t;
+  }
+
+  function check(st) {
+    const bad = [];
+    if (st.slots.length !== SLOTS) bad.push('slots');
+    const c = {}; st.slots.forEach(s => { c[s.t] = (c[s.t] || 0) + 1; });
+    if (c.sparrow !== (st.more ? 5 : 6) || c.crow !== (st.more ? 3 : 2) || c.king !== 1) bad.push('egg mix');
+    if (st.pot < 0 || st.pot + marksOnEggs(st) !== LEAVES) bad.push('leaf count');
+    if (st.slots.some((s, i) => s.open && !inNest(i))) bad.push('branch revealed');
+    if (st.slots.some(s => s.open && s.mark >= 0)) bad.push('leaf on open egg');
+    if (st.roles.length !== st.n || !st.roles.includes('crow')) bad.push('roles');
+    if (st.over === 'crows' && crowsInNest(st) < WIN_CROWS) bad.push('crows win early');
+    if (st.over === 'sparrows' && (crowsInNest(st) >= WIN_CROWS || nestLeft(st))) bad.push('sparrows win wrong');
+    if (!st.over && !(canPeek(st) || canSwap(st) || canReveal(st))) bad.push('stuck');
+    return bad;
+  }
+
+  root.CIN = { NEST, BRANCH, SLOTS, LEAVES, WIN_CROWS, CROWS, SIDE, newGame, canPeek, canSwap, canReveal, why,
+    peekable, peek, swap, reveal, crowsInNest, nestLeft, marksOnEggs, inNest, check };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// 巢中鴉 computer players. Bots only see public information plus what they peeked at themselves.
+// Levels: 'easy' (short memory, often random) and 'hard' (beliefs per egg, weighs claims, spots liars).
+(function (root) {
+  'use strict';
+  const C = root.CIN;
+  const TYPES = ['sparrow', 'crow', 'king'];
+  const IDX = { sparrow: 0, crow: 1, king: 2 };
+  const one = t => TYPES.map(x => x === t ? 1 : 0);
+  const exp = b => b[1] + 2 * b[2]; // expected crows in an egg
+  const REAL = 0.7;                  // how likely another player's swap was real, not pretend
+
+  function publicView(st) {
+    return { n: st.n, turn: st.turn, pot: st.pot, swaps: st.swaps, more: st.more, over: st.over, moves: st.moves,
+      slots: st.slots.map(s => ({ open: s.open, mark: s.mark, t: s.open ? s.t : null })) };
+  }
+  const vCanPeek = v => v.pot > 0 && v.slots.some(s => !s.open && s.mark < 0);
+  const vCanReveal = v => v.slots.every(s => s.mark < 0) && v.slots.slice(0, C.NEST).some(s => !s.open);
+  const vCrows = v => v.slots.slice(0, C.NEST).reduce((h, s) => h + (s.open ? C.CROWS[s.t] : 0), 0);
+  const prior = more => (more ? [5, 3, 1] : [6, 2, 1]).map(c => c / 9);
+
+  function init(st, p, level, mates) {
+    return { p, level, role: st.roles[p], mates: mates || [],
+      b: st.slots.map(() => prior(st.more)), cert: st.slots.map(() => false),
+      trust: Array.from({ length: st.n }, (_, q) => q === p ? 1 : 0.6), claims: [] };
+  }
+  const mix = (a, b, q) => a.map((x, k) => (1 - q) * x + q * b[k]);
+
+  // ev: {a:'peek', p, i, t (taster only)} | {a:'claim', p, i, t} | {a:'swap', p, i, j, fake (swapper only), cleared:[eggs whose leaves came off]}
+  //     | {a:'reveal', i, t, swaps}
+  function observe(m, ev, v) {
+    const unrevealed = v.slots.map((s, k) => k).filter(k => !v.slots[k].open);
+    if (ev.a === 'peek' && ev.p === m.p) { m.b[ev.i] = one(ev.t); m.cert[ev.i] = true; }
+    else if (ev.a === 'claim' && ev.p !== m.p && ev.t) {
+      m.claims.push({ p: ev.p, i: ev.i, t: ev.t, swaps: v.swaps });
+      if (m.cert[ev.i]) return;
+      if (m.level === 'easy') { m.b[ev.i] = one(ev.t); return; }
+      const w = m.mates.includes(ev.p) ? 0.3 : m.trust[ev.p];
+      m.b[ev.i] = mix(m.b[ev.i], one(ev.t), w);
+    } else if (ev.a === 'swap') {
+      if (ev.p === m.p) {
+        if (!ev.fake) { [m.b[ev.i], m.b[ev.j]] = [m.b[ev.j], m.b[ev.i]]; [m.cert[ev.i], m.cert[ev.j]] = [m.cert[ev.j], m.cert[ev.i]]; }
+        return;
+      }
+      if (m.level === 'easy') { unrevealed.forEach(k => { m.b[k] = prior(v.more); m.cert[k] = false; }); return; }
+      const old = m.b.map(x => x.slice()), cl = ev.cleared || [], u = unrevealed.length;
+      if (cl.length === 2) { // we know which two eggs were picked up
+        const [i, j] = cl; m.b[i] = mix(old[i], old[j], REAL); m.b[j] = mix(old[j], old[i], REAL); m.cert[i] = m.cert[j] = false;
+      } else if (cl.length === 1) {
+        const k = cl[0], others = unrevealed.filter(x => x !== k);
+        const mean = [0, 1, 2].map(t => others.reduce((s, x) => s + old[x][t], 0) / others.length);
+        m.b[k] = mix(old[k], mean, REAL); m.cert[k] = false;
+        for (const x of others) { m.b[x] = mix(old[x], old[k], REAL / others.length); m.cert[x] = false; }
+      } else {
+        const f = REAL * 2 / u;
+        for (const i of unrevealed) {
+          const others = unrevealed.filter(j => j !== i);
+          const mean = [0, 1, 2].map(t => others.reduce((s, j) => s + old[j][t], 0) / others.length);
+          m.b[i] = mix(old[i], mean, f); m.cert[i] = false;
+        }
+      }
+    } else if (ev.a === 'reveal') {
+      m.b[ev.i] = one(ev.t); m.cert[ev.i] = true;
+      if (m.level === 'hard') for (const c of m.claims) if (c.i === ev.i && c.swaps === ev.swaps && c.p !== m.p) {
+        if (c.t !== ev.t) m.trust[c.p] = 0.05; else m.trust[c.p] = Math.min(0.92, m.trust[c.p] + 0.15);
+      }
+    }
+  }
+
+  function choose(m, v, rng) {
+    rng = rng || Math.random;
+    const crow = m.role === 'crow';
+    const want = x => crow ? x : -x; // higher = better for me
+    const pick = a => a[Math.floor(rng() * a.length)];
+    const nest = [0, 1, 2, 3, 4, 5].filter(i => !v.slots[i].open), branch = [6, 7, 8];
+    const unrev = v.slots.map((s, i) => i).filter(i => !v.slots[i].open);
+    const marked = unrev.filter(i => v.slots[i].mark >= 0);
+    const peekable = unrev.filter(i => v.slots[i].mark < 0);
+    const E = m.b.map(exp);
+    const canPeek = vCanPeek(v), canReveal = vCanReveal(v);
+    // the game has stalled when nobody has revealed for a while: then push for a reveal
+    const opened = v.slots.filter(s => s.open).length;
+    if (m.lastOpened !== opened) { m.lastOpened = opened; m.lastProgress = v.moves; }
+    const stalled = v.moves - (m.lastProgress || 0) > 2 * v.n + 4;
+    const randomPair = () => { const i = pick(unrev); let j; do { j = pick(unrev); } while (j === i); return [i, j]; };
+    if (m.level === 'easy' && !stalled && rng() < 0.35) {
+      const r = rng();
+      if (canReveal && r < 0.6) return { a: 'reveal', i: pick(nest) };
+      if (canPeek && r < 0.6 && marked.length < 3) return { a: 'peek', i: pick(peekable) };
+      if (marked.length && r < 0.85) return { a: 'swap', i: marked[0], j: unrev.find(i => i !== marked[0]), fake: true };
+      const [i, j] = randomPair(); return { a: 'swap', i, j, fake: rng() < 0.3 };
+    }
+    // a swap between nest and branch that helps my side
+    let best = null, gain = 0;
+    for (const s of nest) for (const t of branch) { const g = want(E[t] - E[s]); if (g > gain) { gain = g; best = [s, t]; } }
+    if (best && gain > (m.level === 'easy' ? 0.9 : 0.45) + (stalled ? 0.4 : 0)) return { a: 'swap', i: best[0], j: best[1], fake: false };
+    // reveal the egg that suits me best, when it is safe (sparrows) or promising (crows)
+    const heat = vCrows(v);
+    const order = nest.slice().sort((a, b) => want(E[b] - E[a]));
+    const top = order[0];
+    const goodReveal = top !== undefined && (crow ? E[top] > (m.level === 'easy' ? 0.8 : 0.55) : E[top] < (heat >= 2 ? 0.08 : m.level === 'easy' ? 0.3 : 0.18));
+    if (canReveal && (goodReveal || !canPeek || stalled)) return { a: 'reveal', i: top };
+    // leaves block revealing: clear them with a pretend swap when I already know enough
+    const known = unrev.filter(i => m.cert[i] || Math.max(...m.b[i]) > 0.8).length;
+    const knowEnough = stalled || goodReveal || !peekable.length || v.pot === 0 || known >= (m.level === 'easy' ? 2 : 3) || marked.length >= 3;
+    if (marked.length && knowEnough) {
+      const pair = marked.length >= 2 ? [marked[0], marked[1]] : [marked[0], unrev.find(i => i !== marked[0])];
+      return { a: 'swap', i: pair[0], j: pair[1], fake: true };
+    }
+    if (canPeek && peekable.length && !knowEnough) {
+      const unc = i => (m.cert[i] ? -1 : 1 - Math.max(...m.b[i])) + (i < 6 ? 0.08 : 0) + rng() * 0.05;
+      return { a: 'peek', i: peekable.slice().sort((a, b) => unc(b) - unc(a))[0] };
+    }
+    if (marked.length) { const pair = marked.length >= 2 ? [marked[0], marked[1]] : [marked[0], unrev.find(i => i !== marked[0])]; return { a: 'swap', i: pair[0], j: pair[1], fake: true }; }
+    if (canReveal) return { a: 'reveal', i: top };
+    const [i, j] = randomPair(); return { a: 'swap', i, j, fake: true };
+  }
+
+  function claim(m, i, t, rng) {
+    rng = rng || Math.random;
+    if (m.role !== 'crow') return t;
+    if (m.level === 'easy') return rng() < 0.5 ? t : (t === 'sparrow' ? 'crow' : 'sparrow');
+    if (t !== 'sparrow') return 'sparrow';
+    return rng() < (i < 6 ? 0.3 : 0.4) ? 'crow' : 'sparrow';
+  }
+
+  function tell(mems, st, ev) {
+    const v = publicView(st);
+    mems.forEach(m => {
+      if (!m) return;
+      if (ev.a === 'peek') { if (ev.p === m.p) observe(m, ev, v); }
+      else if (ev.a === 'swap') observe(m, ev.p === m.p ? ev : { a: 'swap', p: ev.p, cleared: ev.cleared }, v);
+      else observe(m, ev, v);
+    });
+  }
+  // a bot takes its whole turn; returns what the table may see
+  function play(st, mems, rng) {
+    const p = st.turn, m = mems[p], mv = choose(m, publicView(st), rng);
+    if (mv.a === 'peek') {
+      const t = C.peek(st, mv.i);
+      tell(mems, st, { a: 'peek', p, i: mv.i, t });
+      const c = claim(m, mv.i, t, rng);
+      st.log.push({ p, a: 'claim', i: mv.i, t: c });
+      tell(mems, st, { a: 'claim', p, i: mv.i, t: c });
+      return { a: 'peek', p, i: mv.i, claim: c };
+    }
+    if (mv.a === 'swap') {
+      const cleared = [mv.i, mv.j].filter(k => st.slots[k].mark >= 0);
+      C.swap(st, mv.i, mv.j, mv.fake);
+      tell(mems, st, { a: 'swap', p, i: mv.i, j: mv.j, fake: mv.fake, cleared });
+      return { a: 'swap', p, cleared };
+    }
+    const swaps = st.swaps, t = C.reveal(st, mv.i);
+    tell(mems, st, { a: 'reveal', i: mv.i, t, swaps });
+    return { a: 'reveal', p, i: mv.i, t };
+  }
+  function makeMems(st, kinds, know) {
+    return kinds.map((k, p) => k === 'human' ? null : init(st, p, k,
+      st.roles[p] === 'crow' && know && st.n >= 5 ? st.roles.map((r, q) => r === 'crow' && q !== p ? q : -1).filter(q => q >= 0) : []));
+  }
+
+  root.CIN_BOTS = { publicView, init, observe, choose, claim, tell, play, makeMems };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+window.CIN_LINES = {"intro": ["歡迎嚟到巢中鴉！樹上面有個雀巢，入面有六隻蛋，旁邊樹枝仲有三隻。九隻蛋入面有幾隻係烏鴉蛋，其中一隻係烏鴉王蛋，當兩隻計。每人偷偷抽身份：麻雀想雀巢翻出嚟嘅烏鴉蛋唔夠三隻，烏鴉就想雀巢有三隻或以上。輪到你，就揀一樣做：偷睇、換蛋，或者翻蛋。", "Welcome to Crow in the Nest! Up in the tree is a nest with six eggs, and three more sit on the branch beside it. Some of the nine eggs are crow eggs, and one is the King Crow egg, which counts as two. Everyone secretly gets a role. Sparrows want fewer than three crows to turn up in the nest. Crows want three or more. On your turn, do one thing: peek, swap, or reveal."], "rules_peek": ["偷睇：揀一隻未有葉仔嘅蛋，自己偷偷睇，跟住放一塊葉仔喺上面。有葉仔嘅蛋，冇人可以再睇。睇完可以同大家講，講真定講大話都得。", "Peek: pick an egg with no leaf on it, look at it on your own, then put a leaf on it. Nobody can peek at an egg with a leaf. Afterwards you may tell everyone what you saw, truthfully or not."], "rules_swap": ["換蛋：其他人閉眼，你揀兩隻未翻嘅蛋，可以真換，亦可以扮換唔郁。嗰兩隻蛋上面嘅葉仔會收返。", "Swap: everyone else closes their eyes while you pick two unrevealed eggs. You can really swap them, or only pretend. Any leaves on those two eggs go back to the pile."], "rules_reveal": ["翻蛋：要所有蛋上面都冇葉仔先可以翻。揀雀巢入面一隻，翻俾大家睇。翻咗嘅蛋就唔可以再郁。", "Reveal: you can only reveal when no egg has a leaf on it. Pick an egg in the nest and show everyone. A revealed egg can never move again."], "rules_end": ["只要雀巢翻出三隻烏鴉或以上，烏鴉即刻贏。雀巢六隻全部翻晒都唔夠三隻，就係麻雀贏。冇人會出局，就算俾人估中身份都可以繼續玩。", "As soon as three or more crows are revealed in the nest, the Crows win. If all six nest eggs are revealed with fewer than three crows, the Sparrows win. Nobody is ever out, so keep playing even if your role is guessed."], "setup_hint": ["揀幾多人玩，打好每個人個名，然後撳開始。", "Choose how many players, type everyone's name, then tap Start."], "seat_hint": ["每個位可以揀真人或者電腦，電腦有簡單同進階兩個難度。", "Each seat can be a person or the computer, at Easy or Advanced level."], "new_game": ["開新一局。", "Starting a new game."], "resume": ["繼續上次未玩完嗰局。", "Carrying on with your unfinished game."], "crows_1": ["今局有一隻烏鴉。", "There is one Crow this game."], "crows_2": ["今局有兩隻烏鴉。", "There are two Crows this game."], "crows_3": ["今局有三隻烏鴉。", "There are three Crows this game."], "crows_secret": ["今局有幾多隻烏鴉，係秘密。", "How many Crows there are is a secret this game."], "mix_std": ["九隻蛋入面有兩隻烏鴉蛋，加一隻烏鴉王蛋。", "Two crow eggs and one King Crow egg are among the nine eggs."], "mix_more": ["多鴉模式：九隻蛋入面有三隻烏鴉蛋，加一隻烏鴉王蛋。", "More crows: three crow eggs and one King Crow egg are among the nine eggs."], "deal_start": ["而家派身份。每人輪流攞住iPad，自己偷偷睇，唔好俾其他人見到。", "Time to hand out roles. Take turns holding the iPad and look in secret. Do not let anyone else see."], "pass_1": ["將iPad交俾第一位玩家。", "Pass the iPad to player one."], "pass_2": ["將iPad交俾第二位玩家。", "Pass the iPad to player two."], "pass_3": ["將iPad交俾第三位玩家。", "Pass the iPad to player three."], "pass_4": ["將iPad交俾第四位玩家。", "Pass the iPad to player four."], "pass_5": ["將iPad交俾第五位玩家。", "Pass the iPad to player five."], "pass_6": ["將iPad交俾第六位玩家。", "Pass the iPad to player six."], "pass_7": ["將iPad交俾第七位玩家。", "Pass the iPad to player seven."], "pass_8": ["將iPad交俾第八位玩家。", "Pass the iPad to player eight."], "role_hold": ["撳住個掣就見到你嘅身份，放手就收埋。", "Press and hold the button to see your role. Let go to hide it."], "role_next": ["記住咗就撳「睇完」，再交俾下一位。", "Once you have it, tap Done and pass the iPad on."], "deal_done": ["全部人都睇完身份。iPad放返喺枱中間，開始！", "Everyone has seen their role. Put the iPad in the middle of the table and begin!"], "turn_1": ["輪到第一位玩家。", "Player one, your turn."], "turn_2": ["輪到第二位玩家。", "Player two, your turn."], "turn_3": ["輪到第三位玩家。", "Player three, your turn."], "turn_4": ["輪到第四位玩家。", "Player four, your turn."], "turn_5": ["輪到第五位玩家。", "Player five, your turn."], "turn_6": ["輪到第六位玩家。", "Player six, your turn."], "turn_7": ["輪到第七位玩家。", "Player seven, your turn."], "turn_8": ["輪到第八位玩家。", "Player eight, your turn."], "choose": ["揀一樣：偷睇、換蛋，或者翻蛋。", "Choose one: peek, swap, or reveal."], "peek_pick": ["撳一隻未有葉仔嘅蛋嚟偷睇。", "Tap an egg with no leaf to peek at it."], "already_marked": ["呢隻蛋有葉仔，冇得睇，揀第二隻。", "That egg has a leaf on it. Pick another one."], "look_away": ["其他人請望開，唔好睇iPad。", "Everyone else, please look away from the iPad."], "peek_hold": ["撳住隻蛋就見到，放手就收埋。", "Press and hold the egg to see it. Let go to hide it."], "peek_done": ["睇完喇。將iPad放返出嚟，同大家講下係咩蛋。講真定講大話，你話事。", "Done. Put the iPad back and tell everyone what you saw. Truth or bluff, it is up to you."], "peek_none": ["葉仔用晒，要有人換蛋收返葉仔，先可以再偷睇。", "All the leaves are in use. Someone has to swap to free some before anyone can peek again."], "peek_full": ["每隻蛋都有葉仔，冇得再偷睇。", "Every egg has a leaf, so there is nothing left to peek at."], "swap_eyes": ["除咗而家輪到嗰位，所有人閉埋眼！", "Everyone except the current player, close your eyes!"], "swap_pick": ["揀兩隻未翻嘅蛋。", "Pick two unrevealed eggs."], "swap_pick2": ["再揀多一隻。", "Now pick one more."], "swap_confirm": ["撳「換」就真換，撳「扮換」就放返原位。", "Tap Swap to really swap them, or Pretend to put them back where they were."], "swap_done": ["換好喇。大家可以打開眼。", "Done. Everyone can open their eyes."], "leaves_back": ["嗰兩隻蛋上面嘅葉仔收返。", "Any leaves on those two eggs go back to the pile."], "reveal_pick": ["揀雀巢入面一隻蛋嚟翻。", "Pick an egg in the nest to reveal."], "reveal_blocked": ["仲有葉仔喺蛋上面。要有人換蛋收返晒葉仔，先可以翻蛋。", "There are still leaves on the eggs. Someone has to swap to clear them all before anyone can reveal."], "reveal_branch": ["樹枝上面嘅蛋唔可以翻，只可以翻雀巢入面嘅。", "Branch eggs cannot be revealed. Only nest eggs can."], "already_open": ["呢隻蛋已經翻咗，唔可以再郁。", "That egg is already revealed and cannot move."], "reveal_sparrow": ["係麻雀蛋，冇事！", "A sparrow egg. All clear!"], "reveal_crow": ["係烏鴉蛋！一隻烏鴉。", "A crow egg! That is one crow."], "reveal_king": ["係烏鴉王蛋！當兩隻烏鴉。", "The King Crow egg! That counts as two."], "crows_count_0": ["雀巢暫時未翻到烏鴉。", "No crows revealed in the nest yet."], "crows_count_1": ["雀巢而家翻咗一隻烏鴉。", "One crow revealed in the nest so far."], "crows_count_2": ["雀巢已經有兩隻烏鴉，好危險！多一隻就係烏鴉贏。", "Two crows in the nest. Danger! One more and the Crows win."], "last_egg": ["淨返最後一隻蛋未翻！", "Only one nest egg left to reveal!"], "discuss": ["大家傾下計，估下邊個係烏鴉。", "Talk it over. Who do you think the Crows are?"], "stall_hint": ["好耐冇人翻蛋喇。記住要冇葉仔先翻得，可以用換蛋收返葉仔。", "Nobody has revealed for a while. Remember: leaves must be cleared first, and swapping clears them."], "cancel": ["取消咗，再揀過。", "Cancelled. Choose again."], "win_crows": ["烏鴉贏咗！雀巢翻出三隻烏鴉或以上。", "The Crows win! Three or more crows turned up in the nest."], "win_sparrows": ["麻雀贏咗！雀巢全部翻晒，烏鴉唔夠三隻。", "The Sparrows win! The whole nest is revealed with fewer than three crows."], "reveal_roles": ["睇下邊個係烏鴉！", "Let us see who the Crows were!"], "role_again": ["想重睇身份嘅玩家，自己攞住iPad，其他人望開。", "The player who wants to check their role again, hold the iPad. Everyone else look away."], "voice_on": ["語音已開。", "Voice on."], "claim_ask": ["想同大家講呢隻係咩蛋？可以講真，亦可以講大話。", "What will you tell the table about this egg? Truth or bluff."], "bot_swap": ["佢喺大家閉眼時換咗蛋，可能係真換，亦可能係扮。", "They swapped while everyone had their eyes closed. It may have been real, or only pretend."], "claim_none": ["佢冇講係乜。", "They are keeping it to themselves."], "bot_peek_1": ["佢偷睇咗一號蛋。", "They peeked at egg one."], "bot_peek_2": ["佢偷睇咗二號蛋。", "They peeked at egg two."], "bot_peek_3": ["佢偷睇咗三號蛋。", "They peeked at egg three."], "bot_peek_4": ["佢偷睇咗四號蛋。", "They peeked at egg four."], "bot_peek_5": ["佢偷睇咗五號蛋。", "They peeked at egg five."], "bot_peek_6": ["佢偷睇咗六號蛋。", "They peeked at egg six."], "bot_peek_A": ["佢偷睇咗A 蛋。", "They peeked at egg A."], "bot_peek_B": ["佢偷睇咗B 蛋。", "They peeked at egg B."], "bot_peek_C": ["佢偷睇咗C 蛋。", "They peeked at egg C."], "claim_1_sparrow": ["佢話一號蛋係麻雀蛋。", "They say egg one is a sparrow egg."], "claim_1_crow": ["佢話一號蛋係烏鴉蛋。", "They say egg one is a crow egg."], "claim_1_king": ["佢話一號蛋係烏鴉王蛋。", "They say egg one is the King Crow egg."], "claim_2_sparrow": ["佢話二號蛋係麻雀蛋。", "They say egg two is a sparrow egg."], "claim_2_crow": ["佢話二號蛋係烏鴉蛋。", "They say egg two is a crow egg."], "claim_2_king": ["佢話二號蛋係烏鴉王蛋。", "They say egg two is the King Crow egg."], "claim_3_sparrow": ["佢話三號蛋係麻雀蛋。", "They say egg three is a sparrow egg."], "claim_3_crow": ["佢話三號蛋係烏鴉蛋。", "They say egg three is a crow egg."], "claim_3_king": ["佢話三號蛋係烏鴉王蛋。", "They say egg three is the King Crow egg."], "claim_4_sparrow": ["佢話四號蛋係麻雀蛋。", "They say egg four is a sparrow egg."], "claim_4_crow": ["佢話四號蛋係烏鴉蛋。", "They say egg four is a crow egg."], "claim_4_king": ["佢話四號蛋係烏鴉王蛋。", "They say egg four is the King Crow egg."], "claim_5_sparrow": ["佢話五號蛋係麻雀蛋。", "They say egg five is a sparrow egg."], "claim_5_crow": ["佢話五號蛋係烏鴉蛋。", "They say egg five is a crow egg."], "claim_5_king": ["佢話五號蛋係烏鴉王蛋。", "They say egg five is the King Crow egg."], "claim_6_sparrow": ["佢話六號蛋係麻雀蛋。", "They say egg six is a sparrow egg."], "claim_6_crow": ["佢話六號蛋係烏鴉蛋。", "They say egg six is a crow egg."], "claim_6_king": ["佢話六號蛋係烏鴉王蛋。", "They say egg six is the King Crow egg."], "claim_A_sparrow": ["佢話A 蛋係麻雀蛋。", "They say egg A is a sparrow egg."], "claim_A_crow": ["佢話A 蛋係烏鴉蛋。", "They say egg A is a crow egg."], "claim_A_king": ["佢話A 蛋係烏鴉王蛋。", "They say egg A is the King Crow egg."], "claim_B_sparrow": ["佢話B 蛋係麻雀蛋。", "They say egg B is a sparrow egg."], "claim_B_crow": ["佢話B 蛋係烏鴉蛋。", "They say egg B is a crow egg."], "claim_B_king": ["佢話B 蛋係烏鴉王蛋。", "They say egg B is the King Crow egg."], "claim_C_sparrow": ["佢話C 蛋係麻雀蛋。", "They say egg C is a sparrow egg."], "claim_C_crow": ["佢話C 蛋係烏鴉蛋。", "They say egg C is a crow egg."], "claim_C_king": ["佢話C 蛋係烏鴉王蛋。", "They say egg C is the King Crow egg."], "bot_reveal_1": ["佢翻一號蛋。", "They reveal egg one."], "bot_reveal_2": ["佢翻二號蛋。", "They reveal egg two."], "bot_reveal_3": ["佢翻三號蛋。", "They reveal egg three."], "bot_reveal_4": ["佢翻四號蛋。", "They reveal egg four."], "bot_reveal_5": ["佢翻五號蛋。", "They reveal egg five."], "bot_reveal_6": ["佢翻六號蛋。", "They reveal egg six."]};
+// 巢中鴉 Crow in the Nest — screen, pass-and-play flow, voice guide.
+(function () {
+  'use strict';
+  const D = window.CIN, LINES = window.CIN_LINES, B = window.CIN_BOTS;
+  const $ = s => document.querySelector(s);
+  const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00', '#ec407a', '#00acc1'];
+  const NUMZH = ['一', '二', '三', '四', '五', '六', '七', '八'];
+  const LABEL = ['1', '2', '3', '4', '5', '6', 'A', 'B', 'C'];
+  const EGG = { sparrow: ['麻雀蛋', 'Sparrow egg'], crow: ['烏鴉蛋', 'Crow egg'], king: ['烏鴉王蛋', 'King Crow egg'] };
+  const SAVE = 'cin-save-v1', PREFS = 'cin-prefs-v1';
+  const SVGNS = 'http://www.w3.org/2000/svg';
+
+  let prefs = { n: 4, names: [], kinds: [], mix: 'std', know: true, mystery: false, voice: 'yue', mute: false };
+  let game = null;            // { st, phase: 'deal'|'play', deal: k, names: [], kinds: [], mem: [], know, calm: {opened, at, hinted} }
+  let botTimer = 0;
+  let mode = 'idle', sel = [];
+  let fresh = -1;             // egg just revealed (flip animation)
+
+  // ---------- storage ----------
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS) || '{}')); } catch (e) {}
+  if (!['std', 'more'].includes(prefs.mix)) prefs.mix = 'std';
+  for (let i = 0; i < 8; i++) { if (!prefs.names[i]) prefs.names[i] = ''; if (!['human', 'easy', 'hard'].includes(prefs.kinds[i])) prefs.kinds[i] = 'human'; }
+  const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) {} };
+  const saveGame = () => { try { if (game) localStorage.setItem(SAVE, JSON.stringify(game)); } catch (e) {} };
+  function loadGame() {
+    try { const g = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (g && g.st && g.st.v === 1 && !D.check(g.st).length) return g; } catch (e) {}
+    return null;
+  }
+
+  const nameOf = p => (game && game.names[p]) || `玩家${p + 1}`;
+  const isBot = p => !!(game && game.kinds && game.kinds[p] && game.kinds[p] !== 'human');
+  const LEVEL = { easy: '簡單', hard: '進階' };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const who = p => `<span class="dot" style="--c:${COLORS[p]}"></span>${esc(nameOf(p))}${isBot(p) ? ` <span class="bot">🤖${LEVEL[game.kinds[p]]}</span>` : ''}`;
+  const eggName = i => i < D.NEST ? `${LABEL[i]} 號蛋` : `${LABEL[i]} 蛋`;
+
+  // ---------- toast ----------
+  let toastT = 0;
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+
+  // ---------- sounds ----------
+  let actx = null;
+  function beep(kind) {
+    if (prefs.mute) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+      const set = { tick: [880, 1320, .09, 'triangle'], swap: [300, 620, .25, 'sine'], pop: [660, 990, .18, 'sine'], caw: [240, 120, .45, 'sawtooth'], win: [523, 1046, .6, 'triangle'] }[kind] || [440, 440, .1, 'sine'];
+      o.type = set[3]; o.frequency.setValueAtTime(set[0], t0); o.frequency.exponentialRampToValueAtTime(set[1], t0 + set[2]);
+      g.gain.setValueAtTime(.18, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + set[2] + .05);
+      o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + set[2] + .08);
+    } catch (e) {}
+  }
+
+  // ---------- voice guide ----------
+  // Clips: voice/<lang>/<id>.mp3 (neural voices made on the Mac). Optional voice/manifest.json {"yue":[ids],"en":[ids]}.
+  // With no manifest, the page checks for voice/<lang>/intro.mp3; any clip that fails falls back to the iPad's own voice.
+  const clips = { yue: null, en: null }; // null = unknown/none, Set = these ids, true = try every id
+  const audio = new Audio(); audio.preload = 'auto';
+  let queue = [], speaking = false;
+  audio.addEventListener('ended', () => nextLine());
+  audio.addEventListener('error', () => { if (audio._item && !audio._item.fell) { audio._item.fell = true; speakDevice(audio._item); } });
+  function findClips() {
+    if (typeof fetch !== 'function') return;
+    fetch('voice/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : Promise.reject()).then(m => {
+      for (const l of ['yue', 'en']) if (Array.isArray(m[l]) && m[l].length) clips[l] = new Set(m[l]);
+    }).catch(() => {
+      for (const l of ['yue', 'en']) fetch(`voice/${l}/intro.mp3`, { method: 'HEAD' }).then(r => {
+        if (r.ok && /audio|mpeg|octet/.test(r.headers.get('content-type') || 'audio')) clips[l] = true;
+      }).catch(() => {});
+    });
+  }
+  const hasClip = (l, k) => clips[l] === true || (clips[l] instanceof Set && clips[l].has(k));
+  function unlockAudio() {
+    if (unlockAudio.done) return; unlockAudio.done = true;
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
+    if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+  }
+  const langs = () => prefs.mute ? [] : prefs.voice === 'both' ? ['yue', 'en'] : prefs.voice === 'en' ? ['en'] : prefs.voice === 'yue' ? ['yue'] : [];
+  function say(keys, urgent) {
+    if (!Array.isArray(keys)) keys = [keys];
+    keys = keys.filter(k => LINES[k]);
+    if (urgent) stopVoice();
+    for (const k of keys) for (const l of langs()) queue.push({ k, l });
+    window.__spoken = (window.__spoken || []).concat(keys).slice(-60); // for tests
+    if (!speaking) nextLine();
+  }
+  function stopVoice() {
+    queue = []; speaking = false;
+    try { audio.pause(); } catch (e) {}
+    if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
+  }
+  function nextLine() {
+    const it = queue.shift();
+    if (!it) { speaking = false; return; }
+    speaking = true;
+    if (hasClip(it.l, it.k)) {
+      audio._item = it; audio.src = `voice/${it.l}/${it.k}.mp3`;
+      const p = audio.play(); if (p && p.catch) p.catch(() => { if (!it.fell) { it.fell = true; speakDevice(it); } });
+    } else speakDevice(it);
+  }
+  function speakDevice(it) {
+    const text = LINES[it.k] && LINES[it.k][it.l === 'yue' ? 0 : 1];
+    if (!text || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { setTimeout(nextLine, 30); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = it.l === 'yue' ? 'zh-HK' : 'en-GB'; u.rate = it.l === 'yue' ? 1 : .98;
+    const vs = speechSynthesis.getVoices();
+    const v = vs.find(v => v.lang.replace('_', '-') === u.lang) || vs.find(v => it.l === 'yue' ? /yue|zh-HK/i.test(v.lang) : v.lang.startsWith('en'));
+    if (v) u.voice = v;
+    let done = false; const fin = () => { if (!done) { done = true; nextLine(); } };
+    u.onend = fin; u.onerror = fin; setTimeout(fin, 1500 + text.length * 180);
+    speechSynthesis.speak(u);
+  }
+  function setMuteBtn() { $('#muteBtn').innerHTML = prefs.mute || prefs.voice === 'off' ? '🔇 靜音<small>Voice off</small>' : '🔊 語音<small>Voice on</small>'; }
+
+  // ---------- board drawing ----------
+  const portrait = () => matchMedia('(orientation: portrait), (max-width: 900px)').matches;
+  function geom() {
+    if (portrait()) return { vb: [0, 0, 700, 920], nc: [350, 322], R: 304, ring: 190, ea: 54, eb: 70,
+      branch: 'M-10,808 C120,770 260,830 380,800 S600,770 712,806', tr: [[140, 790], [350, 784], [560, 790]], brLbl: [350, 690] };
+    return { vb: [0, 0, 1000, 640], nc: [318, 320], R: 304, ring: 190, ea: 54, eb: 70,
+      branch: 'M1010,20 C900,120 860,200 846,330 S800,540 700,650', tr: [[830, 140], [818, 330], [800, 516]], brLbl: [760, 46] };
+  }
+  const el = (tag, at, parent) => { const e = document.createElementNS(SVGNS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.appendChild(e); return e; };
+  const DEFS = `<defs>
+    <radialGradient id="hidden" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6e0d2"/><stop offset="1" stop-color="#b9b09c"/></radialGradient>
+    <radialGradient id="sparrow" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#e2cfa6"/></radialGradient>
+    <radialGradient id="crow" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#7d8a96"/><stop offset="1" stop-color="#3a444e"/></radialGradient>
+    <radialGradient id="king" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#45404f"/><stop offset="1" stop-color="#0d0b12"/></radialGradient>
+    <radialGradient id="nestIn" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#5a4128"/><stop offset=".75" stop-color="#3b2a19"/><stop offset="1" stop-color="#2a1d10"/></radialGradient>
+  </defs>`;
+
+  const eggPath = (a, b) => `M0,${-b} C${a * .78},${-b} ${a},${-b * .12} ${a},${b * .28} C${a},${b * .8} ${a * .56},${b} 0,${b} C${-a * .56},${b} ${-a},${b * .8} ${-a},${b * .28} C${-a},${-b * .12} ${-a * .78},${-b} 0,${-b} Z`;
+  const SPOTS = [[-.42, -.35, .09], [.3, -.52, .07], [.5, -.05, .1], [-.18, .15, .08], [.15, .45, .09], [-.5, .45, .07], [.05, -.2, .06], [-.3, .7, .06], [.42, .7, .07]];
+  function egg(g, t, a, b) { // a revealed egg of type t, centred on 0,0
+    const d = el('g', {}, g);
+    el('path', { d: eggPath(a, b), fill: `url(#${t})`, stroke: t === 'sparrow' ? '#a8895a' : '#11161b', 'stroke-width': 3 }, d);
+    const spot = t === 'sparrow' ? '#8a5d33' : t === 'crow' ? '#1f262d' : '#2c2638';
+    for (const [x, y, r] of SPOTS) el('ellipse', { cx: x * a, cy: y * b, rx: r * a * 1.2, ry: r * a, fill: spot, opacity: t === 'sparrow' ? .55 : .7 }, d);
+    if (t === 'king') {
+      const s = a / 54, c = el('g', { transform: `translate(0,${-b * .18}) scale(${s})` }, d);
+      el('path', { d: 'M-30,12 L-34,-18 L-16,-4 L0,-26 L16,-4 L34,-18 L30,12 Z', fill: '#f2c021', stroke: '#8a6a0a', 'stroke-width': 3, 'stroke-linejoin': 'round' }, c);
+      for (const x of [-34, 0, 34]) el('circle', { cx: x, cy: x ? -20 : -28, r: 5, fill: '#ffe680' }, c);
+      const x2 = el('text', { y: 46, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 800, fill: '#f2c021' }, c); x2.textContent = '×2';
+    }
+    return d;
+  }
+  function leaf(g, a, b, color) { // a leaf in the player's colour, lower right, so the egg number stays readable
+    const s = a / 54, l = el('g', { transform: `translate(${a * .5},${b * .62}) rotate(-35) scale(${s * .9})` }, g);
+    el('path', { d: 'M0,-38 C26,-26 30,14 0,38 C-30,14 -26,-26 0,-38 Z', fill: color, stroke: '#0c2a12', 'stroke-width': 4 }, l);
+    el('path', { d: 'M0,-34 L0,44 M0,-8 L12,-18 M0,6 L-13,-6 M0,18 L12,8', stroke: '#0c2a12', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round', opacity: .7 }, l);
+  }
+  function eggSpot(svg, i, x, y, G, opts) {
+    const s = game.st.slots[i], a = G.ea, b = G.eb;
+    const g = el('g', { class: 'egg', 'data-i': i, transform: `translate(${x},${y})` }, svg);
+    el('ellipse', { cx: 0, cy: b * .92, rx: a * 1.05, ry: b * .2, fill: '#0006' }, g);
+    const showFace = s.open || opts.reveal;
+    if (showFace) {
+      if (!s.open) el('path', { d: eggPath(a, b), fill: '#2a2f33' }, g);
+      const f = egg(el('g', { class: i === fresh ? 'flip' : '' }, g), s.t, a, b);
+      if (!s.open) f.setAttribute('opacity', '.6');
+      const bd = el('g', { transform: `translate(${-a * .86},${-b * .78})` }, g);
+      el('circle', { r: a * .3, fill: '#fff', stroke: '#2a1d10', 'stroke-width': 3 }, bd);
+      const t = el('text', { 'text-anchor': 'middle', dy: '.36em', 'font-size': a * .38, 'font-weight': 800, fill: '#2a1d10' }, bd); t.textContent = LABEL[i];
+      const nm = el('text', { y: b + 22, 'text-anchor': 'middle', 'font-size': 19, 'font-weight': 700, fill: s.t === 'sparrow' ? '#f4ead2' : '#ffb3a8', stroke: '#0008', 'stroke-width': 4, 'paint-order': 'stroke' }, g);
+      nm.textContent = EGG[s.t][0];
+    } else {
+      el('path', { d: eggPath(a, b), fill: 'url(#hidden)', stroke: '#8c826c', 'stroke-width': 3 }, g);
+      const t = el('text', { y: -b * .2, 'text-anchor': 'middle', dy: '.36em', 'font-size': a * .9, 'font-weight': 800, fill: '#6d6352' }, g); t.textContent = LABEL[i];
+    }
+    if (s.mark >= 0 && !opts.reveal) leaf(g, a, b, COLORS[s.mark]);
+    el('path', { class: 'ring', d: eggPath(a + 10, b + 10), fill: 'none', stroke: 'none' }, g);
+    if (opts.cls) g.classList.add(...opts.cls);
+    return g;
+  }
+  function render() {
+    const svg = $('#board'); const G = geom();
+    svg.setAttribute('viewBox', G.vb.join(' ')); svg.innerHTML = DEFS;
+    if (!game) return;
+    const st = game.st, over = !!st.over && game.reveal;
+    const [cx, cy] = G.nc;
+    // nest: a woven ring of twigs
+    el('circle', { cx, cy: cy + 12, r: G.R + 6, fill: '#0006' }, svg);
+    el('circle', { cx, cy, r: G.R, fill: '#7a5532', stroke: '#3b2612', 'stroke-width': 6 }, svg);
+    for (let k = 0; k < 46; k++) {
+      const a0 = k * 0.41, r0 = G.R - 12 - (k % 4) * 9, len = 0.55 + (k % 3) * 0.12;
+      const p = (r, t) => `${(cx + Math.cos(t) * r).toFixed(1)},${(cy + Math.sin(t) * r).toFixed(1)}`;
+      el('path', { d: `M${p(r0, a0)} Q${p(r0 + 14, a0 + len / 2)} ${p(r0 - 4, a0 + len)}`, stroke: ['#a77a48', '#5e3f22', '#c4975f', '#8a6238'][k % 4], 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round' }, svg);
+    }
+    el('circle', { cx, cy, r: G.R - 46, fill: 'url(#nestIn)' }, svg);
+    // crows found, in the middle
+    const h = D.crowsInNest(st);
+    el('circle', { cx, cy, r: 64, fill: h >= 2 ? '#5e1a14' : '#1d150c', stroke: '#e2c48a', 'stroke-width': 3 }, svg);
+    const ht = el('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', 'font-size': 38, 'font-weight': 800, fill: '#fff' }, svg); ht.textContent = `${h}/3`;
+    const hl = el('text', { x: cx, y: cy + 30, 'text-anchor': 'middle', 'font-size': 19, fill: '#f2c021' }, svg); hl.textContent = '烏鴉 Crows';
+    const cls = i => {
+      const s = st.slots[i], c = [];
+      if (mode === 'peekPick') c.push(D.peekable(st, i) ? 'can' : 'dim');
+      if (mode === 'swapPick') { if (s.open) c.push('dim'); if (sel.includes(i)) c.push('sel'); }
+      if (mode === 'revealPick') c.push(D.inNest(i) && !s.open ? 'can' : 'dim');
+      return c;
+    };
+    for (let i = 0; i < D.NEST; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 3;
+      eggSpot(svg, i, cx + Math.cos(a) * G.ring, cy + Math.sin(a) * G.ring, G, { cls: cls(i), reveal: over });
+    }
+    // branch with three eggs
+    el('path', { d: G.branch, stroke: '#2a1a0c', 'stroke-width': 40, fill: 'none', 'stroke-linecap': 'round' }, svg);
+    el('path', { d: G.branch, stroke: '#6b4a2b', 'stroke-width': 30, fill: 'none', 'stroke-linecap': 'round' }, svg);
+    el('path', { d: G.branch, stroke: '#8a6238', 'stroke-width': 6, fill: 'none', 'stroke-dasharray': '40 26', transform: 'translate(0,-6)' }, svg);
+    const bl = el('text', { x: G.brLbl[0], y: G.brLbl[1], 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: '#f4ead2', stroke: '#0009', 'stroke-width': 4, 'paint-order': 'stroke' }, svg);
+    bl.textContent = '樹枝 Branch';
+    G.tr.forEach(([tx, ty], k) => {
+      el('ellipse', { cx: tx, cy: ty + G.eb * .78, rx: G.ea * 1.15, ry: 18, fill: '#5e3f22', stroke: '#2a1a0c', 'stroke-width': 4 }, svg);
+      eggSpot(svg, D.NEST + k, tx, ty, G, { cls: cls(D.NEST + k), reveal: over });
+    });
+    fresh = -1;
+  }
+
+  // ---------- side panel ----------
+  function renderSide() {
+    if (!game) return;
+    const st = game.st;
+    $('#turnWho').innerHTML = st.over ? (st.over === 'crows' ? '🐦‍⬛ 烏鴉贏' : '🐦 麻雀贏') : `${who(st.turn)}<span class="en">第${st.turn + 1}位</span>`;
+    const on = D.marksOnEggs(st);
+    $('#potNum').textContent = `${st.pot}`;
+    $('#leaves').innerHTML = Array.from({ length: D.LEAVES }, (_, k) => `<i class="${k < st.pot ? '' : 'on'}"></i>`).join('');
+    $('#leafHint').textContent = on ? `${on} 塊喺蛋上 · ${on} on eggs` : '蛋上冇葉 · none on eggs';
+    $('#crowNum').textContent = `${D.crowsInNest(st)} / 3`;
+    $('#leftNum').textContent = `未翻 ${D.nestLeft(st)} 隻 · ${D.nestLeft(st)} left`;
+    $('#players').innerHTML = game.names.map((n, p) => `<span class="pl ${p === st.turn && !st.over ? 'cur' : ''}">${who(p)}</span>`).join('');
+    const picking = mode !== 'idle', botTurn = !st.over && game.phase === 'play' && isBot(st.turn);
+    $('#actions').hidden = picking || botTurn || !!st.over;
+    $('#pickMsg').hidden = !(picking || botTurn); $('#pick').classList.toggle('show', picking);
+    $('#pickOk').hidden = $('#pickFake').hidden = mode !== 'swapPick';
+    $('#pickOk').disabled = $('#pickFake').disabled = sel.length !== 2;
+    $('#pickMsg').innerHTML = { peekPick: '👀 揀一隻冇葉仔嘅蛋嚟偷睇<br><span class="en">Tap an egg with no leaf</span>',
+      swapPick: `🔀 揀兩隻未翻嘅蛋（${sel.length}/2）<br><span class="en">Pick two eggs, then swap or pretend</span>`,
+      revealPick: '🥚 揀雀巢入面一隻蛋嚟翻<br><span class="en">Tap a nest egg to reveal</span>' }[mode] ||
+      (botTurn ? `🤖 ${esc(nameOf(st.turn))} 諗緊…<br><span class="en">The computer is thinking…</span>` : '');
+    $('#aPeek').classList.toggle('why', !D.canPeek(st));
+    $('#aSwap').classList.toggle('why', !D.canSwap(st));
+    $('#aReveal').classList.toggle('why', !D.canReveal(st));
+    $('#log').innerHTML = st.log.slice(-8).reverse().map(e => {
+      const n = esc(nameOf(e.p));
+      if (e.a === 'peek') return `<div>${n} 偷睇 ${eggName(e.i)} 🍃 <span class="en">peeked at ${LABEL[e.i]}</span></div>`;
+      if (e.a === 'claim') return `<div>💬 ${n} 話 ${eggName(e.i)}${e.t ? '係' + EGG[e.t][0] : '：唔講'} <span class="en">${e.t ? 'says ' + LABEL[e.i] + ' is a ' + EGG[e.t][1] : 'says nothing'}</span></div>`;
+      if (e.a === 'swap') return `<div>${n} 換蛋 🔀${e.back ? `，收返 ${e.back} 塊葉` : ''} <span class="en">swapped in secret${e.back ? `, ${e.back} leaf back` : ''}</span></div>`;
+      return `<div>${n} 翻 ${eggName(e.i)}：${EGG[e.t][0]} ${e.t === 'king' ? '👑' : e.t === 'crow' ? '⚫' : '✓'} <span class="en">revealed a ${EGG[e.t][1]}</span></div>`;
+    }).join('') || '<div>雀巢有九隻蛋，開始啦！ <span class="en">Nine eggs. Let the game begin!</span></div>';
+  }
+  function refresh() { render(); renderSide(); }
+
+  // ---------- cover screens ----------
+  function cover(html, dark) { const c = $('#cover'); c.innerHTML = html; c.classList.toggle('dark', !!dark); c.classList.add('show'); return c; }
+  function uncover() { const c = $('#cover'); c.classList.remove('show'); c.innerHTML = ''; }
+  function holdArea(node, onShow, onHide) {
+    const on = e => { e.preventDefault(); node.classList.add('on'); onShow(); };
+    const off = () => { if (node.classList.contains('on')) { node.classList.remove('on'); onHide(); } };
+    node.addEventListener('pointerdown', on); node.addEventListener('pointerup', off);
+    node.addEventListener('pointercancel', off); node.addEventListener('pointerleave', off);
+    node.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  const nextHuman = from => { for (let p = from; p < game.st.n; p++) if (!isBot(p)) return p; return -1; };
+  function startDeal() {
+    const st = game.st, k = st.roles.filter(r => r === 'crow').length, first = nextHuman(0);
+    game.phase = 'deal'; game.deal = first; saveGame();
+    const intro = [st.mystery ? 'crows_secret' : `crows_${k}`, st.more ? 'mix_more' : 'mix_std'];
+    if (first < 0) { say(intro, true); return finishDeal(); }
+    say(['deal_start'].concat(intro, `pass_${first + 1}`), true);
+    showPass(first);
+  }
+  function showPass(p, again) {
+    const c = cover(`<div class="huge">📱</div><h2>將 iPad 交俾<br>${who(p)}</h2><p>第${NUMZH[p]}位玩家 · Pass the iPad to player ${p + 1}<br>其他人唔好望 · Everyone else, look away</p>
+      <div class="row"><button class="primary" id="iAm">我係 ${esc(nameOf(p))}<small>It's me</small></button>${again ? '<button id="back">取消<small>Cancel</small></button>' : ''}</div>`);
+    c.querySelector('#iAm').onclick = () => showRole(p, again);
+    if (again) c.querySelector('#back').onclick = () => { uncover(); stopVoice(); };
+  }
+  function showRole(p, again) {
+    const st = game.st, crow = st.roles[p] === 'crow';
+    const mates = st.roles.map((r, q) => r === 'crow' && q !== p ? q : -1).filter(q => q >= 0);
+    let body = crow ? `<div class="role crow">🐦‍⬛ 烏鴉</div><div class="sub">Crow<br>要令雀巢翻出 3 隻烏鴉或以上<br>Get 3+ crows revealed in the nest</div>`
+      : `<div class="role sparrow">🐦 麻雀</div><div class="sub">Sparrow<br>雀巢翻晒都唔夠 3 隻烏鴉就贏<br>Keep the nest under 3 crows</div>`;
+    if (crow && game.know && st.n >= 5) body += `<div class="sub"><b>${mates.length ? '隊友 Team: ' + mates.map(q => esc(nameOf(q))).join('、') : '你冇隊友 · No teammate'}</b></div>`;
+    const c = cover(`<h2>${who(p)}</h2><p>撳住個圓圈睇身份，放手就收埋<br><span class="en">Press and hold to see your role</span></p>
+      <div class="hold" id="hold"><div class="idle">👆<br>撳住<br><span class="en">Hold</span></div></div>
+      <div class="row"><button class="primary" id="done">睇完<small>Done</small></button></div>`);
+    const h = c.querySelector('#hold'), idle = h.innerHTML;
+    holdArea(h, () => { h.innerHTML = body; c.querySelector('#done').disabled = false; }, () => { h.innerHTML = idle; });
+    if (!again) c.querySelector('#done').disabled = true;
+    if (p === nextHuman(0) && !again) say(['role_hold', 'role_next']);
+    c.querySelector('#done').onclick = () => {
+      if (again) { uncover(); return; }
+      const q = nextHuman(p + 1);
+      if (q >= 0) { game.deal = q; saveGame(); say(`pass_${q + 1}`, true); showPass(q); }
+      else finishDeal();
+    };
+  }
+  function finishDeal() {
+    game.phase = 'play'; delete game.deal; game.calm = { opened: 0, at: game.st.moves, hinted: false }; saveGame(); uncover(); refresh();
+    say(['deal_done', `turn_${game.st.turn + 1}`].concat(isBot(game.st.turn) ? [] : ['choose']));
+    scheduleBot();
+  }
+
+  // ---------- actions ----------
+  function setMode(m) { mode = m; sel = []; refresh(); }
+  function blocked(act) { const k = D.why(game.st, act); say(k, true); toast(LINES[k] ? LINES[k][prefs.voice === 'en' ? 1 : 0] : ''); }
+  function afterTurn(keys, msg) {
+    saveGame(); refresh();
+    const st = game.st;
+    if (st.over) return gameOver();
+    // nobody has revealed for a while: remind people how to unblock
+    const opened = st.slots.filter(s => s.open).length, calm = game.calm || (game.calm = { opened, at: st.moves, hinted: false });
+    if (calm.opened !== opened) { calm.opened = opened; calm.at = st.moves; calm.hinted = false; }
+    let hint = false;
+    if (!calm.hinted && st.moves - calm.at > 2 * st.n + 4 && !isBot(st.turn)) { calm.hinted = true; hint = true; }
+    keys = keys.concat(`turn_${st.turn + 1}`);
+    if (hint) keys.push('stall_hint');
+    else if (st.moves < st.n && !isBot(st.turn)) keys.push('choose');
+    saveGame();
+    say(keys);
+    toast((msg ? msg + '\n' : '') + `輪到 ${nameOf(st.turn)} · ${nameOf(st.turn)}'s turn` + (hint ? '\n好耐冇人翻蛋：換蛋可以收返葉仔' : ''));
+    scheduleBot();
+  }
+
+  // ---------- computer players ----------
+  const hasBots = () => !!(game.mem && game.mem.some(Boolean));
+  const tell = ev => { if (hasBots()) B.tell(game.mem, game.st, ev); };
+  function scheduleBot() {
+    clearTimeout(botTimer); botTimer = 0;
+    if (!game || game.phase !== 'play' || game.st.over || !isBot(game.st.turn)) return;
+    const fast = window.__cinFast, t0 = Date.now();
+    const wait = () => {
+      if (!game || game.st.over || !isBot(game.st.turn) || $('#setup').open) return;
+      if (!fast && speaking && Date.now() - t0 < 9000) { botTimer = setTimeout(wait, 250); return; }
+      runBot();
+    };
+    botTimer = setTimeout(wait, fast ? 0 : 1300);
+  }
+  function runBot() {
+    botTimer = 0;
+    const st = game.st, p = st.turn, res = B.play(st, game.mem);
+    const keys = []; let msg;
+    if (res.a === 'peek') {
+      beep('tick');
+      keys.push(`bot_peek_${LABEL[res.i]}`, res.claim ? `claim_${LABEL[res.i]}_${res.claim}` : 'claim_none');
+      msg = `🤖 ${nameOf(p)} 偷睇 ${eggName(res.i)}，話係${res.claim ? EGG[res.claim][0] : '…'}`;
+    } else if (res.a === 'swap') {
+      const e = st.log.slice().reverse().find(x => x.a === 'swap'); if (e) e.back = res.cleared.length;
+      beep('swap'); keys.push('bot_swap'); if (res.cleared.length) keys.push('leaves_back');
+      msg = `🤖 ${nameOf(p)} 喺大家閉眼時換蛋` + (res.cleared.length ? `，收返 ${res.cleared.length} 塊葉` : '');
+    } else {
+      fresh = res.i; beep(res.t === 'sparrow' ? 'pop' : 'caw');
+      keys.push(`bot_reveal_${LABEL[res.i]}`, `reveal_${res.t}`);
+      if (!st.over) { keys.push(`crows_count_${D.crowsInNest(st)}`); if (D.nestLeft(st) === 1) keys.push('last_egg'); if (res.t !== 'sparrow') keys.push('discuss'); }
+      msg = `🤖 ${nameOf(p)} 翻 ${eggName(res.i)}：${EGG[res.t][0]}`;
+    }
+    afterTurn(keys, msg);
+  }
+
+  function pickEgg(i) {
+    if (!game || game.phase !== 'play' || game.st.over || isBot(game.st.turn)) return;
+    const st = game.st, s = st.slots[i];
+    if (mode === 'idle') { toast('先揀：偷睇、換蛋或翻蛋 · Choose an action first'); say('choose', true); return; }
+    if (mode === 'peekPick') {
+      if (s.open) return say('already_open', true);
+      if (s.mark >= 0) return say('already_marked', true);
+      return startPeek(i);
+    }
+    if (mode === 'swapPick') {
+      if (s.open) return say('already_open', true);
+      const k = sel.indexOf(i);
+      if (k >= 0) sel.splice(k, 1); else { if (sel.length === 2) sel.shift(); sel.push(i); }
+      beep('tick'); refresh();
+      if (sel.length === 1) say('swap_pick2', true); else if (sel.length === 2) say('swap_confirm', true);
+      return;
+    }
+    if (mode === 'revealPick') {
+      if (!D.inNest(i)) return say('reveal_branch', true);
+      if (s.open) return say('already_open', true);
+      return doReveal(i);
+    }
+  }
+
+  function startPeek(i) {
+    const st = game.st, p = st.turn;
+    say('look_away', true);
+    const c = cover(`<div class="huge">🙈</div><h2>${who(p)} 偷睇 ${eggName(i)}</h2><p>其他人請望開，唔好睇 iPad<br><span class="en">Everyone else, look away</span></p>
+      <div class="row"><button id="back">取消<small>Cancel</small></button><button class="primary" id="ready">準備好<small>I'm ready</small></button></div>`);
+    c.querySelector('#back').onclick = () => { uncover(); setMode('idle'); say('cancel', true); };
+    c.querySelector('#ready').onclick = () => {
+      say('peek_hold', true);
+      const t = st.slots[i].t;
+      const cc = cover(`<h2>${eggName(i)} <span class="en">egg ${LABEL[i]}</span></h2><p>撳住就見到係咩蛋，放手就收埋<br><span class="en">Hold to look, let go to hide</span></p>
+        <div class="hold" id="hold"><div>👀<br>撳住偷睇<br><span class="en">Hold to peek</span></div></div>
+        <div class="row"><button class="primary" id="done" disabled>睇完，放葉仔<small>Done · place a leaf</small></button></div>`, true);
+      const h = cc.querySelector('#hold'), idle = h.innerHTML;
+      holdArea(h, () => {
+        h.innerHTML = `<svg viewBox="-80 -96 160 192"></svg><div class="sub" style="font-size:22px;font-weight:700;color:${t === 'sparrow' ? '#6a5a48' : '#9b1c12'}">${EGG[t][0]} · ${EGG[t][1]}</div>`;
+        const sv = h.querySelector('svg'); sv.innerHTML = DEFS; egg(sv, t, 62, 80);
+        cc.querySelector('#done').disabled = false;
+      }, () => { h.innerHTML = idle; });
+      cc.querySelector('#done').onclick = () => {
+        D.peek(st, i); mode = 'idle'; beep('tick');
+        tell({ a: 'peek', p, i, t });
+        if (!hasBots()) { uncover(); return afterTurn(['peek_done']); }
+        askClaim(p, i);
+      };
+    };
+  }
+
+  function askClaim(p, i) { // tell the computer players (and the table) what you saw; bluffing allowed
+    say('claim_ask', true);
+    const c = cover(`<div class="huge">💬</div><h2>${who(p)}<br>話俾大家知 ${eggName(i)}係咩？</h2><p>電腦玩家會聽你講。講真定講大話都得。<br><span class="en">The computer players will hear this. Truth or bluff.</span></p>
+      <div class="row"><button data-t="sparrow">🐣 麻雀蛋<small>Sparrow</small></button><button data-t="crow">⚫ 烏鴉蛋<small>Crow</small></button><button data-t="king">👑 烏鴉王蛋<small>King Crow</small></button><button data-t="">🤐 唔講<small>Say nothing</small></button></div>`);
+    c.querySelectorAll('button[data-t]').forEach(b => b.onclick = () => {
+      const t = b.dataset.t || null;
+      game.st.log.push({ p, a: 'claim', i, t });
+      tell({ a: 'claim', p, i, t });
+      uncover(); afterTurn([t ? `claim_${LABEL[i]}_${t}` : 'claim_none']);
+    });
+  }
+
+  function startSwap() {
+    const p = game.st.turn;
+    say('swap_eyes', true);
+    const c = cover(`<div class="huge">😴</div><h2>除咗 ${who(p)}<br>所有人閉埋眼！</h2><p>Everyone except ${esc(nameOf(p))}, close your eyes!</p>
+      <div class="row"><button id="back">取消<small>Cancel</small></button><button class="primary" id="go">大家閉咗眼<small>Eyes closed, start</small></button></div>`, true);
+    c.querySelector('#back').onclick = () => { uncover(); setMode('idle'); say('cancel', true); };
+    c.querySelector('#go').onclick = () => { uncover(); setMode('swapPick'); say('swap_pick', true); };
+  }
+  function confirmSwap(fake) {
+    if (sel.length !== 2) return;
+    const [i, j] = sel; sel = []; mode = 'idle';
+    const st = game.st, p = st.turn, cleared = [i, j].filter(k => st.slots[k].mark >= 0);
+    D.swap(st, i, j, fake);
+    st.log[st.log.length - 1].back = cleared.length;
+    tell({ a: 'swap', p, i, j, fake, cleared });
+    beep('swap'); saveGame(); refresh();
+    say(['swap_done'].concat(cleared.length ? ['leaves_back'] : []), true);
+    const c = cover(`<div class="huge">👀</div><h2>換好喇！<br>大家可以打開眼</h2><p>Done. Everyone can open their eyes.<br>${cleared.length ? `嗰兩隻蛋上面 ${cleared.length} 塊葉仔收返 · ${cleared.length} leaf back to the pile` : '冇葉仔要收 · No leaves to take back'}</p>
+      <div class="row"><button class="primary" id="ok">繼續<small>Continue</small></button></div>`);
+    c.querySelector('#ok').onclick = () => { uncover(); afterTurn([]); };
+  }
+
+  function doReveal(i) {
+    const st = game.st;
+    const swaps = st.swaps, t = D.reveal(st, i); mode = 'idle'; fresh = i;
+    tell({ a: 'reveal', i, t, swaps });
+    beep(t === 'sparrow' ? 'pop' : 'caw');
+    const keys = [`reveal_${t}`];
+    toast(`${eggName(i)}：${EGG[t][0]} · ${EGG[t][1]}`);
+    if (!st.over) { keys.push(`crows_count_${D.crowsInNest(st)}`); if (D.nestLeft(st) === 1) keys.push('last_egg'); if (t !== 'sparrow') keys.push('discuss'); }
+    say(keys, true);
+    afterTurn([]);
+  }
+
+  function gameOver() {
+    const st = game.st; game.reveal = false; saveGame(); refresh();
+    const crows = st.over === 'crows', h = D.crowsInNest(st);
+    beep('win');
+    say([crows ? 'win_crows' : 'win_sparrows', 'reveal_roles']);
+    $('#overTitle').className = st.over;
+    $('#overTitle').innerHTML = crows ? '🐦‍⬛ 烏鴉贏咗！<small>The Crows win!</small>' : '🐦 麻雀贏咗！<small>The Sparrows win!</small>';
+    $('#overSub').textContent = crows ? `雀巢翻出 ${h} 隻烏鴉。 · ${h} crows turned up in the nest.`
+      : `雀巢翻晒，得 ${h} 隻烏鴉。 · The whole nest is revealed with only ${h} crow${h === 1 ? '' : 's'}.`;
+    clearTimeout(botTimer);
+    $('#overList').innerHTML = st.roles.map((r, p) => `<li>${who(p)}<span class="tag ${r}">${r === 'crow' ? '🐦‍⬛ 烏鴉 Crow' : '🐦 麻雀 Sparrow'}</span></li>`).join('');
+    setTimeout(() => { if (!$('#over').open) $('#over').showModal(); }, st.log.length ? 900 : 0);
+  }
+
+  // ---------- setup ----------
+  function renderSetup() {
+    $('#counts').innerHTML = [3, 4, 5, 6, 7, 8].map(n => `<button data-n="${n}" class="${prefs.n === n ? 'on' : ''}">${n}</button>`).join('');
+    $('#counts').querySelectorAll('button').forEach(b => b.onclick = () => { readNames(); prefs.n = +b.dataset.n; savePrefs(); renderSetup(); });
+    const k = D.SIDE[prefs.n];
+    $('#sideHint').textContent = `${prefs.n} 人：${k} 隻烏鴉、${prefs.n - k} 隻麻雀 · ${k} Crow${k > 1 ? 's' : ''}, ${prefs.n - k} Sparrows` + (prefs.mystery ? '（神秘人數：可能少一隻）' : '');
+    $('#names').innerHTML = Array.from({ length: prefs.n }, (_, p) => `<div class="nm"><span class="num">${p + 1}</span><span class="dot" style="--c:${COLORS[p]}"></span>
+      <input id="nm${p}" maxlength="12" placeholder="${prefs.kinds[p] === 'human' ? `玩家${p + 1} · Player ${p + 1}` : `電腦${p + 1} · Computer`}" value="${esc(prefs.names[p] || '')}">
+      <select id="kd${p}"><option value="human">👤 真人</option><option value="easy">🤖 簡單</option><option value="hard">🤖 進階</option></select></div>`).join('');
+    for (let p = 0; p < prefs.n; p++) { const s = $('#kd' + p); s.value = prefs.kinds[p]; s.onchange = () => { readNames(); renderSetup(); }; }
+    const nb = prefs.kinds.slice(0, prefs.n).filter(x => x !== 'human').length;
+    $('#botHint').textContent = nb ? `${nb} 個電腦玩家、${prefs.n - nb} 個真人 · ${nb} computer, ${prefs.n - nb} people` : '每個位可以揀真人或者電腦 · Any seat can be a computer player';
+    $('#mixSel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === prefs.mix));
+    $('#voiceSel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === prefs.voice));
+    $('#optKnow').checked = prefs.know; $('#optMystery').checked = prefs.mystery;
+    const g = loadGame(); $('#resumeBtn').disabled = !(g && !g.st.over);
+  }
+  function readNames() { for (let p = 0; p < prefs.n; p++) { const i = $('#nm' + p), k = $('#kd' + p); if (i) prefs.names[p] = i.value.trim().slice(0, 12); if (k) prefs.kinds[p] = k.value; } }
+  function openSetup() { stopVoice(); clearTimeout(botTimer); renderSetup(); if (!$('#setup').open) $('#setup').showModal(); say(['setup_hint', 'seat_hint']); }
+  const newState = (n, more, mystery) => D.newGame(n, { mystery, more });
+
+  $('#mixSel').querySelectorAll('button').forEach(b => b.onclick = () => { readNames(); prefs.mix = b.dataset.v; savePrefs(); renderSetup(); });
+  $('#voiceSel').querySelectorAll('button').forEach(b => b.onclick = () => {
+    unlockAudio(); readNames(); prefs.voice = b.dataset.v; prefs.mute = false; savePrefs(); renderSetup(); setMuteBtn();
+    if (prefs.voice !== 'off') say('voice_on', true); else stopVoice();
+  });
+  $('#optKnow').onchange = e => { prefs.know = e.target.checked; savePrefs(); };
+  $('#optMystery').onchange = e => { readNames(); prefs.mystery = e.target.checked; savePrefs(); renderSetup(); };
+  $('#startBtn').onclick = () => {
+    unlockAudio(); readNames(); savePrefs();
+    const n = prefs.n, kinds = prefs.kinds.slice(0, n);
+    const st = newState(n, prefs.mix === 'more', prefs.mystery);
+    game = { st, phase: 'deal', deal: 0, kinds, know: prefs.know, mem: B.makeMems(st, kinds, prefs.know),
+      names: Array.from({ length: n }, (_, p) => prefs.names[p] || (kinds[p] === 'human' ? `玩家${p + 1}` : `電腦${p + 1}`)) };
+    mode = 'idle'; sel = [];
+    $('#setup').close(); refresh(); startDeal();
+  };
+  $('#resumeBtn').onclick = () => {
+    unlockAudio(); readNames(); savePrefs();
+    const g = loadGame(); if (!g) return;
+    game = g; mode = 'idle'; sel = []; $('#setup').close(); refresh();
+    if (!game.kinds) { game.kinds = game.names.map(() => 'human'); game.mem = game.names.map(() => null); }
+    if (game.phase === 'deal') { const q = nextHuman(game.deal || 0); if (q < 0) return finishDeal(); say(['resume', `pass_${q + 1}`], true); showPass(q); }
+    else { say(['resume', `turn_${game.st.turn + 1}`].concat(isBot(game.st.turn) ? [] : ['choose']), true); scheduleBot(); }
+  };
+
+  // ---------- buttons ----------
+  $('#aPeek').onclick = () => { unlockAudio(); if (!D.canPeek(game.st)) return blocked('peek'); setMode('peekPick'); say('peek_pick', true); };
+  $('#aSwap').onclick = () => { unlockAudio(); if (!D.canSwap(game.st)) return; startSwap(); };
+  $('#aReveal').onclick = () => { unlockAudio(); if (!D.canReveal(game.st)) return blocked('reveal'); setMode('revealPick'); say('reveal_pick', true); };
+  $('#pickCancel').onclick = () => { setMode('idle'); say('cancel', true); };
+  $('#pickOk').onclick = () => confirmSwap(false);
+  $('#pickFake').onclick = () => confirmSwap(true);
+  $('#board').addEventListener('click', e => { const g = e.target.closest('.egg'); if (g && game) { unlockAudio(); pickEgg(+g.dataset.i); } });
+  $('#newBtn').onclick = () => openSetup();
+  $('#muteBtn').onclick = () => {
+    unlockAudio();
+    if (prefs.voice === 'off') { prefs.voice = 'yue'; prefs.mute = false; } else prefs.mute = !prefs.mute;
+    savePrefs(); setMuteBtn();
+    if (prefs.mute) { stopVoice(); toast('語音已關 · Voice off'); } else { toast('語音已開 · Voice on'); say('voice_on', true); }
+  };
+  $('#roleBtn').onclick = () => {
+    if (!game || game.phase !== 'play') return;
+    $('#whoList').innerHTML = game.names.map((n, p) => isBot(p) ? '' : `<button data-p="${p}">${who(p)}</button>`).join('');
+    $('#whoList').querySelectorAll('button').forEach(b => b.onclick = () => { $('#whoDlg').close(); say('role_again', true); showPass(+b.dataset.p, true); });
+    $('#whoDlg').showModal();
+  };
+  $('#whoClose').onclick = () => $('#whoDlg').close();
+  const RULES = ['intro', 'rules_peek', 'rules_swap', 'rules_reveal', 'rules_end'];
+  $('#rulesBody').innerHTML = RULES.map(k => `<p>${esc(LINES[k][0])}<span class="en">${esc(LINES[k][1])}</span></p>`).join('') +
+    '<p>蛋：標準 = 6 隻麻雀蛋、2 隻烏鴉蛋、1 隻烏鴉王蛋（當 2 隻）；多鴉 = 5 隻麻雀蛋、3 隻烏鴉蛋、1 隻烏鴉王蛋。葉仔共 6 塊。<span class="en">Eggs: standard = 6 sparrow, 2 crow, 1 King Crow (counts 2); more crows = 5 sparrow, 3 crow, 1 King Crow. There are 6 leaves.</span></p>';
+  $('#rulesBtn').onclick = () => $('#rules').showModal();
+  $('#rulesClose').onclick = () => { $('#rules').close(); };
+  $('#rules').addEventListener('close', () => stopVoice());
+  $('#listenBtn').onclick = () => { unlockAudio(); if (prefs.voice === 'off' || prefs.mute) { prefs.mute = false; if (prefs.voice === 'off') prefs.voice = 'yue'; savePrefs(); setMuteBtn(); } say(RULES, true); };
+  $('#overAgain').onclick = () => {
+    $('#over').close();
+    const n = game.st.n, st = newState(n, game.st.more, game.st.mystery);
+    const kinds = game.kinds || game.names.map(() => 'human');
+    game = { st, phase: 'deal', deal: 0, names: game.names, know: game.know, kinds, mem: B.makeMems(st, kinds, game.know) };
+    say('new_game', true); refresh(); startDeal();
+  };
+  $('#overBoard').onclick = () => { $('#over').close(); game.reveal = true; refresh(); };
+  $('#overSetup').onclick = () => { $('#over').close(); openSetup(); };
+  $('#setup').addEventListener('cancel', e => { if (!game) e.preventDefault(); });
+
+  let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(refresh, 120); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (window.speechSynthesis) try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
+  findClips(); setMuteBtn();
+
+  // start: show the last game behind the setup screen
+  const g0 = loadGame();
+  if (g0) { game = g0; if (game.st.over) game.reveal = true; refresh(); }
+  else { game = null; render(); }
+  openSetup();
+  window.__cin = { get game() { return game; }, get mode() { return mode; }, get sel() { return sel; }, pickEgg, refresh, say, get botBusy() { return !!botTimer; } };
+})();
+
+</script>
+</body>
+</html>
