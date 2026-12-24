@@ -63,6 +63,11 @@ button.primary small { color: #d8f2e2; }
 #players .pl.cur { background: #ffffff33; outline: 2px solid var(--accent); }
 #log { font-size: 14px; color: var(--muted); line-height: 1.45; overflow: auto; min-height: 40px; flex: 1; }
 #log div:first-child { color: var(--ink); }
+#log .no, #logAll .no { font-variant-numeric: tabular-nums; font-size: .85em; opacity: .75; margin-right: 6px; }
+#logAll { font-size: 17px; line-height: 1.55; max-height: 62dvh; overflow: auto; }
+#logAll div { padding: 6px 0; border-bottom: 1px solid #e6dccb; } #logAll .en { display: block; font-size: 13px; }
+#logAll .tm { font-variant-numeric: tabular-nums; color: #7a6a58; margin-right: 8px; }
+#log .tm { font-variant-numeric: tabular-nums; font-size: .88em; color: var(--muted); margin-right: 7px; }
 .egg { cursor: pointer; }
 .egg.dim { opacity: .35; }
 .egg.sel .ring { stroke: var(--accent); stroke-width: 10; animation: pulse .9s ease-in-out infinite; }
@@ -124,7 +129,7 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   #side .row2 { display: flex; gap: 10px; } #side .row2 > * { flex: 1; min-width: 0; }
   #actions { flex-direction: row; } #actions button { flex: 1; flex-direction: column; text-align: center; gap: 2px; font-size: 18px; padding: 8px 6px; }
   #actions button .ic { width: auto; }
-  #log { max-height: 66px; flex: none; }
+  #log { max-height: 120px; flex: none; }
 }
 </style>
 </head>
@@ -132,6 +137,7 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
 <header class="bar">
   <h1>巢中鴉 <span class="en">Crow in the Nest</span></h1>
   <button id="roleBtn">🪪 身份<small>My role</small></button>
+  <button id="logBtn">📜 紀錄<small>Record</small></button>
   <button id="rulesBtn">❓ 玩法<small>Rules</small></button>
   <button id="muteBtn">🔊 語音<small>Voice on</small></button>
   <button id="newBtn">↻ 新局<small>New</small></button>
@@ -185,6 +191,12 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   <h2>玩法 <small>How to play</small></h2>
   <div id="rulesBody"></div>
   <div class="drow"><button id="listenBtn">▶ 聽玩法<small>Listen</small></button><button id="rulesClose" class="primary">明白<small>Got it</small></button></div>
+</dialog>
+
+<dialog id="logDlg">
+  <h2>全局紀錄 <small>Everything that happened, newest first</small></h2>
+  <div id="logAll"></div>
+  <div class="drow"><button id="logClose" class="primary">關閉<small>Close</small></button></div>
 </dialog>
 
 <dialog id="whoDlg">
@@ -261,7 +273,7 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
     if (!peekable(st, i)) throw new Error('bad egg');
     const s = st.slots[i];
     s.mark = st.turn; st.pot--;
-    st.log.push({ p: st.turn, a: 'peek', i });
+    st.log.push({ p: st.turn, a: 'peek', i, x: { t: s.t } }); // x: what only this player saw; shown only after the game
     nextTurn(st);
     return s.t;
   }
@@ -270,10 +282,11 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   function swap(st, i, j, fake) {
     if (!canSwap(st)) throw new Error('cannot swap');
     if (i === j || !st.slots[i] || !st.slots[j] || st.slots[i].open || st.slots[j].open) throw new Error('bad pair');
+    const x = { i, j, fake: !!fake, ti: st.slots[i].t, tj: st.slots[j].t }; // secret until the game is over
     for (const k of [i, j]) if (st.slots[k].mark >= 0) { st.slots[k].mark = -1; st.pot++; }
     if (!fake) { const t = st.slots[i].t; st.slots[i].t = st.slots[j].t; st.slots[j].t = t; }
     st.swaps++;
-    st.log.push({ p: st.turn, a: 'swap' }); // others had their eyes closed: which eggs, and whether they moved, stays secret
+    st.log.push({ p: st.turn, a: 'swap', x }); // others had their eyes closed: which eggs, and whether they moved, stays secret (x)
     nextTurn(st);
   }
 
@@ -454,10 +467,10 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
       return { a: 'peek', p, i: mv.i, claim: c };
     }
     if (mv.a === 'swap') {
-      const cleared = [mv.i, mv.j].filter(k => st.slots[k].mark >= 0);
+      const cleared = [mv.i, mv.j].filter(k => st.slots[k].mark >= 0), owners = cleared.map(k => st.slots[k].mark);
       C.swap(st, mv.i, mv.j, mv.fake);
       tell(mems, st, { a: 'swap', p, i: mv.i, j: mv.j, fake: mv.fake, cleared });
-      return { a: 'swap', p, cleared };
+      return { a: 'swap', p, cleared, owners };
     }
     const swaps = st.swaps, t = C.reveal(st, mv.i);
     tell(mems, st, { a: 'reveal', i: mv.i, t, swaps });
@@ -496,9 +509,13 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
   if (!['std', 'more'].includes(prefs.mix)) prefs.mix = 'std';
   for (let i = 0; i < 8; i++) { if (!prefs.names[i]) prefs.names[i] = ''; if (!['human', 'easy', 'hard'].includes(prefs.kinds[i])) prefs.kinds[i] = 'human'; }
   const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (e) {} };
-  const saveGame = () => { try { if (game) localStorage.setItem(SAVE, JSON.stringify(game)); } catch (e) {} };
+  // every record line keeps the clock time it happened; lines from games saved before times existed show none
+  const stamp = () => { if (game && game.st) for (const e of game.st.log) if (e.at === undefined) e.at = Date.now(); };
+  const two = x => String(x).padStart(2, '0');
+  const clock = at => { const d = new Date(at); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
+  const saveGame = () => { stamp(); try { if (game) localStorage.setItem(SAVE, JSON.stringify(game)); } catch (e) {} };
   function loadGame() {
-    try { const g = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (g && g.st && g.st.v === 1 && !D.check(g.st).length) return g; } catch (e) {}
+    try { const g = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (g && g.st && g.st.v === 1 && !D.check(g.st).length) { for (const e of g.st.log) if (e.at === undefined) e.at = null; return g; } } catch (e) {}
     return null;
   }
 
@@ -726,13 +743,32 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     $('#aPeek').classList.toggle('why', !D.canPeek(st));
     $('#aSwap').classList.toggle('why', !D.canSwap(st));
     $('#aReveal').classList.toggle('why', !D.canReveal(st));
-    $('#log').innerHTML = st.log.slice(-8).reverse().map(e => {
-      const n = esc(nameOf(e.p));
-      if (e.a === 'peek') return `<div>${n} 偷睇 ${eggName(e.i)} 🍃 <span class="en">peeked at ${LABEL[e.i]}</span></div>`;
-      if (e.a === 'claim') return `<div>💬 ${n} 話 ${eggName(e.i)}${e.t ? '係' + EGG[e.t][0] : '：唔講'} <span class="en">${e.t ? 'says ' + LABEL[e.i] + ' is a ' + EGG[e.t][1] : 'says nothing'}</span></div>`;
-      if (e.a === 'swap') return `<div>${n} 換蛋 🔀${e.back ? `，收返 ${e.back} 塊葉` : ''} <span class="en">swapped in secret${e.back ? `, ${e.back} ${e.back > 1 ? 'leaves' : 'leaf'} back` : ''}</span></div>`;
-      return `<div>${n} 翻 ${eggName(e.i)}：${EGG[e.t][0]} ${e.t === 'king' ? '👑' : e.t === 'crow' ? '⚫' : '✓'} <span class="en">revealed a ${EGG[e.t][1]}</span></div>`;
-    }).join('') || '<div>雀巢有九隻蛋，開始啦！ <span class="en">Nine eggs. Let the game begin!</span></div>';
+    stamp();
+    $('#log').innerHTML = logHtml(st.log, 'panel');
+  }
+  // the record: every public action, newest first, with the clock time; nothing that only one player saw
+  function logLine(e, step) {
+    const tm = e.at ? `<span class="tm">${clock(e.at)}</span>` : '', no = step ? `<span class="no">#${step}</span>` : '';
+    const n = e.p === undefined ? '' : esc(nameOf(e.p));
+    const lab = i => LABEL[i], who2 = q => esc(nameOf(q));
+    let t;
+    if (e.a === 'start') t = `🥚 開局：${e.n} 人，${e.k ? e.k + ' 隻烏鴉' : '烏鴉數目保密'}，${e.more ? '多鴉（3 隻烏鴉蛋 + 王蛋）' : '標準（2 隻烏鴉蛋 + 王蛋）'} <span class="en">New game: ${e.n} players${e.k ? `, ${e.k} Crow${e.k > 1 ? 's' : ''}` : ', Crow count hidden'}</span>`;
+    else if (e.a === 'peek') t = `${n} 偷睇 ${eggName(e.i)}，放低葉仔 🍃 <span class="en">peeked at ${lab(e.i)} and left a leaf</span>`;
+    else if (e.a === 'claim') t = `${n} 💬 話 ${eggName(e.i)}${e.t ? '係' + EGG[e.t][0] : '：唔講'} <span class="en">${e.t ? 'says ' + lab(e.i) + ' is a ' + EGG[e.t][1] : 'says nothing'}</span>`;
+    else if (e.a === 'swap') {
+      const cl = e.cl && e.cl.length ? `，收返 ${e.cl.map((i, k) => `${eggName(i)}（${e.lf && e.lf[k] >= 0 ? who2(e.lf[k]) + '嘅' : ''}葉）`).join('、')}` : (e.back ? `，收返 ${e.back} 塊葉` : '，冇葉要收');
+      t = `${n} 換蛋 🔀${cl} <span class="en">swapped in secret${e.back ? `, ${e.back} ${e.back > 1 ? 'leaves' : 'leaf'} back` : ''}</span>`;
+    } else if (e.a === 'reveal') t = `${n} 翻 ${eggName(e.i)}：${EGG[e.t][0]} ${e.t === 'king' ? '👑' : e.t === 'crow' ? '⚫' : '✓'}${e.c !== undefined ? `，雀巢 ${e.c}/3 隻烏鴉` : ''} <span class="en">revealed a ${EGG[e.t][1]}</span>`;
+    else if (e.a === 'cancel') t = `${n} 取消咗${e.what === 'peek' ? `偷睇 ${eggName(e.i)}` : '換蛋'} ↩️ <span class="en">cancelled a ${e.what}</span>`;
+    else if (e.a === 'role') t = `${n} 重睇身份 🪪 <span class="en">checked their role again</span>`;
+    else if (e.a === 'end') t = `🏁 完場：${e.w === 'crows' ? '烏鴉贏' : '麻雀贏'} <span class="en">${e.w === 'crows' ? 'Crows' : 'Sparrows'} win</span>`;
+    else return '';
+    return `<div>${tm}${no}${t}</div>`;
+  }
+  const STEP = { peek: 1, swap: 1, reveal: 1 };
+  function logHtml(log, where) {
+    let step = 0; const lines = log.map(e => logLine(e, STEP[e.a] ? ++step : 0));
+    return lines.reverse().join('') || '<div>雀巢有九隻蛋，開始啦！ <span class="en">Nine eggs. Let the game begin!</span></div>';
   }
   function refresh() { render(); renderSide(); }
 
@@ -749,6 +785,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
 
   const nextHuman = from => { for (let p = from; p < game.st.n; p++) if (!isBot(p)) return p; return -1; };
   function startDeal() {
+    if (!game.st.log.length) game.st.log.push({ a: 'start', n: game.st.n, k: game.st.mystery ? 0 : game.st.roles.filter(r => r === 'crow').length, more: game.st.more });
     const st = game.st, k = st.roles.filter(r => r === 'crow').length, first = nextHuman(0);
     game.phase = 'deal'; game.deal = first; saveGame();
     const intro = [st.mystery ? 'crows_secret' : `crows_${k}`, st.more ? 'mix_more' : 'mix_std'];
@@ -835,11 +872,11 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
       keys.push(res.claim ? `claim_${LABEL[res.i]}_${res.claim}` : 'claim_none');
       msg = `🤖 ${nameOf(p)} 偷睇 ${eggName(res.i)}，話係${res.claim ? EGG[res.claim][0] : '…'}`;
     } else if (res.a === 'swap') {
-      const e = st.log.slice().reverse().find(x => x.a === 'swap'); if (e) e.back = res.cleared.length;
+      const e = st.log.slice().reverse().find(x => x.a === 'swap'); if (e) { e.back = res.cleared.length; e.cl = res.cleared; e.lf = res.owners; }
       beep('swap'); keys.push('bot_swap'); if (res.cleared.length) keys.push('leaves_back');
       msg = `🤖 ${nameOf(p)} 喺大家閉眼時換蛋` + (res.cleared.length ? `，收返 ${res.cleared.length} 塊葉` : '');
     } else {
-      fresh = res.i; beep(res.t === 'sparrow' ? 'pop' : 'caw');
+      fresh = res.i; beep(res.t === 'sparrow' ? 'pop' : 'caw'); st.log[st.log.length - 1].c = D.crowsInNest(st);
       keys.push(`bot_reveal_${LABEL[res.i]}`, ...revealKeys(res.t));
       msg = `🤖 ${nameOf(p)} 翻 ${eggName(res.i)}：${EGG[res.t][0]}`;
     }
@@ -875,7 +912,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     say('look_away', true);
     const c = cover(`<div class="huge">🙈</div><h2>${who(p)} 偷睇 ${eggName(i)}</h2><p>其他人請望開，唔好睇 iPad<br><span class="en">Everyone else, look away</span></p>
       <div class="row"><button id="back">取消<small>Cancel</small></button><button class="primary" id="ready">準備好<small>I'm ready</small></button></div>`);
-    c.querySelector('#back').onclick = () => { uncover(); setMode('idle'); say('cancel', true); };
+    c.querySelector('#back').onclick = () => { st.log.push({ p, a: 'cancel', what: 'peek', i }); saveGame(); uncover(); setMode('idle'); say('cancel', true); };
     c.querySelector('#ready').onclick = () => {
       say('peek_hold', true);
       const t = st.slots[i].t;
@@ -914,15 +951,15 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     say('swap_eyes', true);
     const c = cover(`<div class="huge">😴</div><h2>除咗 ${who(p)}<br>所有人閉埋眼！</h2><p>Everyone except ${esc(nameOf(p))}, close your eyes!</p>
       <div class="row"><button id="back">取消<small>Cancel</small></button><button class="primary" id="go">大家閉咗眼<small>Eyes closed, start</small></button></div>`, true);
-    c.querySelector('#back').onclick = () => { uncover(); setMode('idle'); say('cancel', true); };
+    c.querySelector('#back').onclick = () => { game.st.log.push({ p, a: 'cancel', what: 'swap' }); saveGame(); uncover(); setMode('idle'); say('cancel', true); };
     c.querySelector('#go').onclick = () => { uncover(); setMode('swapPick'); hint('swap_pick'); };
   }
   function confirmSwap(fake) {
     if (sel.length !== 2) return;
     const [i, j] = sel; sel = []; mode = 'idle';
-    const st = game.st, p = st.turn, cleared = [i, j].filter(k => st.slots[k].mark >= 0);
+    const st = game.st, p = st.turn, cleared = [i, j].filter(k => st.slots[k].mark >= 0), owners = cleared.map(k => st.slots[k].mark);
     D.swap(st, i, j, fake);
-    st.log[st.log.length - 1].back = cleared.length;
+    Object.assign(st.log[st.log.length - 1], { back: cleared.length, cl: cleared, lf: owners });
     tell({ a: 'swap', p, i, j, fake, cleared });
     beep('swap'); saveGame(); refresh();
     say(['swap_done'].concat(cleared.length ? ['leaves_back'] : []), true);
@@ -934,6 +971,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
   function doReveal(i) {
     const st = game.st;
     const swaps = st.swaps, t = D.reveal(st, i); mode = 'idle'; fresh = i;
+    st.log[st.log.length - 1].c = D.crowsInNest(st);
     tell({ a: 'reveal', i, t, swaps });
     beep(t === 'sparrow' ? 'pop' : 'caw');
     toast(`${eggName(i)}：${EGG[t][0]} · ${EGG[t][1]}`);
@@ -951,7 +989,8 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     return keys;
   }
   function gameOver() {
-    const st = game.st; game.reveal = false; saveGame(); refresh();
+    const st = game.st;
+    if (!st.log.some(e => e.a === 'end')) st.log.push({ a: 'end', w: st.over }); game.reveal = false; saveGame(); refresh();
     const crows = st.over === 'crows', h = D.crowsInNest(st);
     beep('win');
     say([crows ? 'win_crows' : 'win_sparrows', 'reveal_roles']);
@@ -1028,10 +1067,12 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
   $('#roleBtn').onclick = () => {
     if (!game || game.phase !== 'play') return;
     $('#whoList').innerHTML = game.names.map((n, p) => isBot(p) ? '' : `<button data-p="${p}">${who(p)}</button>`).join('');
-    $('#whoList').querySelectorAll('button').forEach(b => b.onclick = () => { $('#whoDlg').close(); say('role_again', true); showPass(+b.dataset.p, true); });
+    $('#whoList').querySelectorAll('button').forEach(b => b.onclick = () => { $('#whoDlg').close(); game.st.log.push({ p: +b.dataset.p, a: 'role' }); saveGame(); refresh(); say('role_again', true); showPass(+b.dataset.p, true); });
     $('#whoDlg').showModal();
   };
   $('#whoClose').onclick = () => $('#whoDlg').close();
+  $('#logBtn').onclick = () => { if (!game) return; stamp(); $('#logAll').innerHTML = logHtml(game.st.log, 'all'); $('#logDlg').showModal(); };
+  $('#logClose').onclick = () => $('#logDlg').close();
   const RULES = ['intro', 'rules_peek', 'rules_swap', 'rules_reveal', 'rules_end'];
   $('#rulesBody').innerHTML = RULES.map(k => `<p>${esc(LINES[k][0])}<span class="en">${esc(LINES[k][1])}</span></p>`).join('') +
     '<p>蛋：標準 = 6 隻麻雀蛋、2 隻烏鴉蛋、1 隻烏鴉王蛋（當 2 隻）；多鴉 = 5 隻麻雀蛋、3 隻烏鴉蛋、1 隻烏鴉王蛋。葉仔共 6 塊。<span class="en">Eggs: standard = 6 sparrow, 2 crow, 1 King Crow (counts 2); more crows = 5 sparrow, 3 crow, 1 King Crow. There are 6 leaves.</span></p>';
