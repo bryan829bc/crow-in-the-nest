@@ -191,6 +191,7 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   <h3>蛋 <span class="en">Eggs</span></h3>
   <div id="mixSel" class="seg"><button data-v="std">標準<small>2 烏鴉蛋 + 王蛋</small></button><button data-v="more">多鴉<small>3 烏鴉蛋 + 王蛋</small></button></div>
   <label class="opt"><input type="checkbox" id="optKnow"><span>烏鴉知邊個係隊友<small>Crows see each other (5+ players)</small></span></label>
+  <div id="glToggle"></div>
   <label class="opt"><input type="checkbox" id="optMystery"><span>神秘人數<small>Hide how many Crows (one role card is left out)</small></span></label>
   <h3>語音講解 <span class="en">Voice guide</span></h3>
   <div id="voiceSel" class="seg"><button data-v="yue">廣東話</button><button data-v="en">English</button><button data-v="both">兩種<small>Both</small></button><button data-v="off">關<small>Off</small></button></div>
@@ -225,8 +226,10 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   <h2 id="overTitle"></h2>
   <p id="overSub"></p>
   <ul id="overList"></ul>
+  <div id="overTalk"></div>
   <div class="drow"><button id="overReview">🔍 完場復盤<small>Review</small></button></div>
   <div class="drow"><button id="overBoard">睇晒啲蛋<small>See the eggs</small></button><button id="overSetup">改設定<small>Settings</small></button><button id="overAgain" class="primary">再玩<small>Play again</small></button></div>
+  <div id="overLog"></div>
 </dialog>
 
 <script>
@@ -613,6 +616,220 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   }
   root.GAME_REVIEW = { build };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+// Game record sender, shared by the iPad games (same file in every game; do not edit per game).
+// It hands one finished game to the score Sheet. It never blocks or breaks play: every call is safe to make,
+// everything is wrapped, and nothing is awaited by the game. With no address set, it does nothing and shows nothing.
+//   GameLog.begin(game)      -> {id, t0}  keep this inside the saved game when a new game starts
+//   GameLog.record(...)      used by each game's own gameRecord() function to put a record together
+//   GameLog.talk(el, record, label)  draws the discussion list (turning point, best and costly moves, questions)
+//   GameLog.finish(record)   send (or, if the same game ended differently after an undo, correct) a finished game
+//   GameLog.drop(id)         "don't count this game": forget it here, and take it off the Sheet if already sent
+//   GameLog.toggle(el)       puts the on/off tick box in the setup screen
+//   GameLog.panel(el, id)    puts the status line and the "don't count" button in the results screen
+(function (root) {
+  'use strict';
+  // The address the Sheet's script gives after it is connected. It is public by nature, so it is not a secret:
+  // records from a device its owner has not ticked in the Sheet are held apart and never counted.
+  var URL_ = 'https://script.google.com/macros/s/AKfycbwB7atkeyUkrARbJBoNfRWgNO1QpB0NgLHnZbNuP7ItOFoa4LoygxkRvmRXvjwOzXYc/exec';
+  // Only the published games send. A trial page or a test on a computer shows nothing and sends nothing.
+  var LIVE = !!root.location && /(^|\.)github\.io$/.test(root.location.hostname || '');
+  var Q = 'gamelog-queue-v1', D = 'gamelog-done-v1', DEV = 'gamelog-device-v1', ON = 'gamelog-on-v1';
+  var MAXQ = 200, MAXDONE = 400, MAXBYTES = 18000, TIMEOUT = 25000, WAITS = [15, 60, 300, 1800];
+  var busy = false, fails = 0, timer = null, panels = [], cfg = { url: LIVE ? URL_ : '' };
+
+  function safe(f) { return function () { try { return f.apply(null, arguments); } catch (e) { try { console.warn('gamelog', e); } catch (x) {} } }; }
+  function get(k, d) { try { var v = JSON.parse(root.localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
+  function put(k, v) { try { root.localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  function rnd(n) {
+    var a = new Uint8Array(n), s = '';
+    if (root.crypto && root.crypto.getRandomValues) root.crypto.getRandomValues(a); else for (var i = 0; i < n; i++) a[i] = Math.random() * 256;
+    for (i = 0; i < n; i++) s += (a[i] % 36).toString(36);
+    return s;
+  }
+  function device() { var d = get(DEV, ''); if (!/^[a-z0-9]{24}$/.test(d)) { d = rnd(24); put(DEV, d); } return d; }
+  function kind() {
+    var u = (root.navigator && root.navigator.userAgent) || '', t = (root.navigator && root.navigator.maxTouchPoints) || 0;
+    return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Macintosh/.test(u) && t > 1) ? 'iPad' : /Android/.test(u) ? 'Android' : /Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC' : '其他';
+  }
+  function hash(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  function ready() { return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(cfg.url) || (cfg.test && !!cfg.url); }
+  function isOn() { return get(ON, true) !== false; }
+  function queue() { var q = get(Q, []); return Array.isArray(q) ? q : []; }
+  function done() { var d = get(D, {}); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; }
+  function saveDone(d) {
+    var k = Object.keys(d); if (k.length > MAXDONE) { k.sort(function (a, b) { return (d[a].t || 0) - (d[b].t || 0); }).slice(0, k.length - MAXDONE).forEach(function (x) { delete d[x]; }); }
+    put(D, d);
+  }
+
+  function begin(game) { return { id: String(game || 'game').slice(0, 24) + '-' + Date.now().toString(36) + '-' + rnd(8), t0: Date.now() }; }
+
+  // Names a game fills in by itself ("玩家1", a colour, a seat number) are nobody: send them blank.
+  function person(v) { v = String(v == null ? '' : v).trim(); return !v || /^(玩家|player|電腦|computer|cpu|p)\s*[\d一二三四五六七八九十]*$/i.test(v) || /^\d+\s*號?$/.test(v) || /^(紅|藍|綠|黃|紫|白|橙|黑|red|blue|green|yellow|purple|white|orange|black)色?$/i.test(v) ? '' : v.slice(0, 20); }
+  function record(game, gl, o) {
+    gl = gl || {};
+    // at most: 2 turning points, one best and one costly move a person, 3 questions
+    var left = { turn: 2, best: 8, cost: 8, ask: 3 }, talk = (o.talk || []).filter(function (x) { return x && x.t && left[x.k]-- > 0; });
+    if (talk.length > 18) { var keep = talk.filter(function (x) { return x.k === 'turn' || x.k === 'ask'; }), mv = talk.filter(function (x) { return x.k === 'best' || x.k === 'cost'; }).slice(0, 13); talk = keep.filter(function (x) { return x.k === 'turn'; }).concat(mv, keep.filter(function (x) { return x.k === 'ask'; })); }
+    return { gid: gl.id || '', game: game, t0: gl.t0 || 0, win: o.win, opt: String(o.opt || '').trim(), part: o.part ? 1 : 0, g: o.g || {},
+      players: o.players.map(function (p) { return { name: p.kind === 'human' ? person(p.name) : '', kind: p.kind, place: p.place, role: p.role, m: p.m || {} }; }),
+      talk: talk.map(function (x) { var y = { k: x.k, t: String(x.t).slice(0, 160) }; if (x.g) { y.g = 1; y.w = String(x.w || '').slice(0, 100); } return y; }) };
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  // The discussion list for the results screen. Works with no internet and with recording off. label(i) gives seat i's name as the game shows it.
+  function talk(el, rec, label) {
+    if (!el) return; if (!rec || !rec.talk || !rec.talk.length) { el.innerHTML = ''; return; }
+    var fill = function (t) { return esc(t).replace(/\{(\d+)\}/g, function (m, i) { return '<b>' + esc(label ? label(+i) : (rec.players[i] || {}).name || '玩家' + (+i + 1)) + '</b>'; }); };
+    var H = { turn: '轉捩點', best: '最好嗰步', cost: '最蝕嗰步', ask: '傾下' };
+    el.innerHTML = '<div style="' + CSS + '"><h3 style="margin:6px 0">💬 俾大家傾</h3>' + ['turn', 'best', 'cost', 'ask'].map(function (k) {
+      var L = rec.talk.filter(function (x) { return x.k === k; }); if (!L.length) return '';
+      return '<div style="margin:6px 0"><b>' + H[k] + '</b><ul style="margin:2px 0;padding-left:20px">' + L.map(function (x) { return '<li>' + (x.g ? '（推測）' : '') + fill(x.t) + (x.g && x.w ? '<br><small>原因：' + fill(x.w) + '</small>' : '') + '</li>'; }).join('') + '</ul></div>';
+    }).join('') + '</div>';
+  }
+
+  function finish(rec) {
+    if (!ready() || !rec || !rec.gid || !isOn()) return;
+    var d = done(), old = d[rec.gid];
+    if (old && old.st === 'dropped') return;                    // the players chose not to count this one
+    if (!(rec.players || []).some(function (p) { return p && p.kind === 'human'; })) return; // computers only
+    rec = JSON.parse(JSON.stringify(rec)); rec.v = 1;
+    if (!rec.end) rec.end = old && old.end ? old.end : Date.now();
+    var body = Object.assign({}, rec); delete body.end; delete body.rev;
+    var h = hash(JSON.stringify(body));
+    if (old && old.h === h) return;                             // same game, same result: already queued or sent
+    rec.rev = old ? (old.rev || 1) + 1 : 1; rec.dev = device(); rec.kind = kind();
+    if (JSON.stringify(rec).length > MAXBYTES) return;
+    var q = queue().filter(function (x) { return x.gid !== rec.gid; });
+    q.push(rec); while (q.length > MAXQ) q.shift();
+    if (!put(Q, q)) return;                                     // no storage left: skip rather than disturb the game
+    d[rec.gid] = { h: h, rev: rec.rev, st: 'wait', t: Date.now(), end: rec.end }; saveDone(d);
+    paint(); later(0);
+  }
+
+  function drop(id) {
+    if (!id) return;
+    var d = done(), old = d[id], sent = old && old.st !== 'wait', inQ = queue().filter(function (x) { return x.gid === id; })[0];
+    var q = queue().filter(function (x) { return x.gid !== id; });
+    // it may have reached the Sheet (sent, or a send is under way right now): ask the Sheet to leave it out too
+    if (old && old.st !== 'dropped' && (sent || (inQ && inQ.tried) || old.rev > 1)) q.push({ v: 1, act: 'void', gid: id, dev: device(), rev: (old.rev || 1) + 1 });
+    put(Q, q);
+    d[id] = { st: 'dropped', t: Date.now(), rev: (old && old.rev || 0) + 1 }; saveDone(d);
+    paint(); later(0);
+  }
+
+  function later(sec) { if (timer) root.clearTimeout(timer); timer = root.setTimeout(safe(flush), sec * 1000 + 50); }
+  function settle(item, st, tips) { // take exactly this version off the queue; a newer one made meanwhile stays
+    put(Q, queue().filter(function (x) { return !(x.gid === item.gid && x.rev === item.rev && (x.act || '') === (item.act || '')); }));
+    var d = done(), o = d[item.gid]; if (o && o.st !== 'dropped' && o.rev === item.rev) {
+      o.st = st;
+      if (Array.isArray(tips) && tips.length) { for (var k in d) delete d[k].tips; o.tips = tips.slice(0, 10).map(function (x) { return String(x).slice(0, 200); }); } // only the latest game keeps them on the device
+      saveDone(d);
+    }
+  }
+  function flush() {
+    if (busy || !ready() || !root.fetch) return;
+    var q = queue(); if (!q.length) return;
+    if (root.navigator && root.navigator.onLine === false) return; // the 'online' event starts it again
+    var item = q[0]; if (!item || !item.gid) { q.shift(); put(Q, q); return later(0); }
+    if (!item.tried) { item.tried = 1; put(Q, q); }
+    busy = true;
+    var ctl = root.AbortController ? new root.AbortController() : null, to = root.setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, TIMEOUT);
+    var send = Object.assign({}, item); delete send.tried;
+    var end = function (ok, retry) {
+      root.clearTimeout(to); busy = false;
+      if (ok) { fails = 0; if (queue().length) later(0); }
+      else if (retry) { later(WAITS[Math.min(fails, WAITS.length - 1)]); fails++; }
+      paint();
+    };
+    // text/plain keeps this a simple request, which is what a Google script can answer
+    root.fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(send), redirect: 'follow', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .then(safe(function (a) {
+        if (a && a.ok) { settle(item, a.st === 'pending' ? 'pending' : 'sent', a.tips); end(true); }
+        else if (a && a.drop) { settle(item, 'refused'); end(true); }  // the Sheet will never take it: stop trying
+        else end(false, true);
+      }))
+      .catch(function () { end(false, true); });
+  }
+
+  // ---------- small bits of screen ----------
+  var CSS = 'font:inherit;font-size:15px;line-height:1.45;margin:10px 0;text-align:left';
+  function toggle(el) {
+    if (!el || !ready()) return;
+    el.innerHTML = '<label style="' + CSS + ';display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:22px;height:22px"><span>📊 記錄賽果同玩家數據 <small>Record results</small></span></label>';
+    var c = el.querySelector('input'); c.checked = isOn(); c.onchange = safe(function () { put(ON, c.checked); });
+  }
+  var TXT = { wait: '📊 呢局會記錄，等有網絡就自動送出', sent: '📊 呢局已經記錄', pending: '📊 呢局已經送出，等 Sheet 主人喺「裝置」頁剔呢部機', refused: '📊 呢局記錄唔到', dropped: '呢局唔會計入記錄' };
+  function draw(p) {
+    var o = done()[p.id]; if (!o) { p.el.innerHTML = ''; return; }
+    p.el.innerHTML = '<div style="' + CSS + ';display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>' + (TXT[o.st] || '') + '</span>' + (o.st === 'dropped' || o.st === 'refused' ? '' : '<button type="button" style="font:inherit;font-size:15px;padding:6px 14px">唔好計呢局</button>') + '</div>' +
+      (o.tips && o.st === 'sent' ? '<div style="' + CSS + '"><b>同平時比</b><ul style="margin:2px 0;padding-left:20px">' + o.tips.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>' : '');
+    var b = p.el.querySelector('button'); if (b) b.onclick = safe(function (e) { if (e && e.stopPropagation) e.stopPropagation(); drop(p.id); });
+  }
+  function panel(el, id) { if (!el) return; panels = panels.filter(function (p) { return p.el !== el; }); el.innerHTML = ''; if (!ready() || !id) return; panels.push({ el: el, id: id }); draw(panels[panels.length - 1]); }
+  function paint() { panels.forEach(safe(draw)); }
+
+  root.GameLog = {
+    record: record, talk: safe(talk),
+    begin: function (g) { try { return begin(g); } catch (e) { return { id: '', t0: 0 }; } },
+    finish: safe(finish), drop: safe(drop), toggle: safe(toggle), panel: safe(panel), flush: safe(flush),
+    status: function (id) { try { var o = done()[id]; return o ? o.st : ''; } catch (e) { return ''; } },
+    pending: function () { return queue().length; }, ready: ready,
+    _test: function (url) { cfg.url = url; cfg.test = true; }, _busy: function () { return busy; }
+  };
+  if (root.addEventListener) {
+    root.addEventListener('online', safe(function () { fails = 0; later(1); }));
+    root.addEventListener('pageshow', safe(function () { later(3); }));
+    if (root.document) root.document.addEventListener('visibilitychange', safe(function () { if (!root.document.hidden) later(2); }));
+  }
+  later(4);
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// 巢中鴉 and 點心搞局: turns a finished game into one record. cfg is the game's own REVIEW_CFG; names and kinds are game.names and game.kinds.
+function gameRecord(gameName, st, names, kinds, cfg, gl) {
+  var W = function (t) { return cfg.weight[t] || 0; }, nest = function (i) { return i < cfg.nest; }, K = cfg.kinds, T = [], S = function (p) { return '{' + p + '}'; };
+  var isBad = function (p) { return st.roles[p] === cfg.bad; }, step = 0, heat = 0, seen = {}, know = {}, whole = true, lies = [], swaps = [];
+  var n = st.roles.map(function () { return { peek: 0, swap: 0, fake: 0, open: 0, claim: 0, lie: 0, help: 0, hurt: 0, badopen: 0, flag: 0, best: null, cost: null }; });
+  var human = function (p) { return !kinds || !kinds[p] || kinds[p] === 'human'; };
+  st.log.forEach(function (e) {
+    var x = n[e.p], v;
+    if (e.a === K.peek) { step++; x.peek++; if (e.x) { seen[e.p + ':' + e.i] = e.x.t; know[e.p + ':' + e.i] = e.x.t; } else whole = false; }
+    else if (e.a === K.claim) { v = seen[e.p + ':' + e.i]; if (e.t) { x.claim++; if (v && v !== e.t) { x.lie++; lies.push({ p: e.p, i: e.i, said: e.t, was: v, step: step }); } } }
+    else if (e.a === K.swap) {
+      step++; x.swap++; if (!e.x) { whole = false; know = {}; return; } if (e.x.fake) { x.fake++; return; }
+      var d = (nest(e.x.i) ? W(e.x.tj) - W(e.x.ti) : 0) + (nest(e.x.j) ? W(e.x.ti) - W(e.x.tj) : 0), a = know[e.p + ':' + e.x.i], b = know[e.p + ':' + e.x.j];
+      Object.keys(know).forEach(function (k) { if (/:(\d+)$/.exec(k)[1] == e.x.i || /:(\d+)$/.exec(k)[1] == e.x.j) delete know[k]; });
+      if (a) know[e.p + ':' + e.x.j] = a; if (b) know[e.p + ':' + e.x.i] = b;
+      if (!d) return;
+      var good = (d > 0) === isBad(e.p), txt = '第 ' + step + ' 步，' + S(e.p) + ' 將' + cfg.badThing + (d > 0 ? '換入' : '換出') + cfg.nestName, size = Math.abs(d);
+      if (good) { x.help++; if (!x.best || size > x.best.z) x.best = { z: size, t: txt + '，幫到自己隊' }; } else { x.hurt++; if (!x.cost || size > x.cost.z) x.cost = { z: size + 5, t: txt + '，幫咗對家' }; }
+      swaps.push({ p: e.p, step: step, d: d });
+    } else if (e.a === K.reveal) {
+      step++; x.open++; var w = W(e.t); if (!w) return; heat += w; x.badopen++;
+      if (!isBad(e.p)) { v = know[e.p + ':' + e.i] === e.t; if (!x.cost || w + (v ? 9 : 0) > x.cost.z) x.cost = { z: w + (v ? 9 : 0), t: '第 ' + step + ' 步，' + S(e.p) + ' ' + cfg.verbReveal + '中' + cfg.typeName(e.t) + (v ? '，佢之前睇過，知道係乜' : '，佢之前冇睇過，或者睇完有人換過') }; }
+      if (heat >= 2 && heat - w < 2 && heat < 3) T.push({ k: 'turn', t: '第 ' + step + ' 步 ' + S(e.p) + ' ' + cfg.verbReveal + '出' + cfg.typeName(e.t) + '，' + cfg.badSide + '只差一步就贏' });
+    }
+  });
+  var RV = null; try { RV = GAME_REVIEW.build(st, names, cfg); } catch (e) {}
+  if (RV) {
+    var tm = RV.truthMoment;
+    RV.flagged.forEach(function (f, p) { var u = f.filter(function (s, i) { return f.indexOf(s) === i; }); n[p].flag = u.length; if (isBad(p) && u.length && !n[p].cost) n[p].cost = { t: '第 ' + u[0] + ' 步，' + S(p) + '（' + cfg.roleName.bad + '）可能露咗底', g: 1, w: '由紀錄推斷，可以睇返完場回顧嗰步' }; });
+    if (tm) {
+      T.unshift(tm.guess ? { k: 'turn', t: '第 ' + tm.step + ' 步翻出嚟同 ' + S(tm.p) + ' 講過嘅唔同，係第一個疑點', g: 1, w: '中間換過位，所以當時唔可以肯定' } : { k: 'turn', t: '第 ' + tm.step + ' 步之後，其實已經可以肯定 ' + S(tm.p) + ' 講大話' });
+      T.push({ k: 'ask', t: '第 ' + tm.step + ' 步嗰刻，有冇人留意到 ' + S(tm.p) + ' 講過嘅同翻出嚟嘅唔同？當時點解有／冇講？' });
+    }
+  }
+  st.roles.forEach(function (r, p) { if (!human(p)) return; var b = n[p].best, c = n[p].cost; if (b) T.push({ k: 'best', p: p, t: b.t }); if (c) T.push({ k: 'cost', p: p, t: c.t, g: c.g, w: c.w }); });
+  var L1 = lies.filter(function (l) { return isBad(l.p); })[0], L2 = lies.filter(function (l) { return !isBad(l.p); })[0], sw = swaps.filter(function (s) { return isBad(s.p) && s.d > 0; })[0];
+  if (L1) T.push({ k: 'ask', t: S(L1.p) + ' 第 ' + L1.step + ' 步話' + cfg.posName(L1.i) + '係' + cfg.typeName(L1.said) + '，其實係' + cfg.typeName(L1.was) + '。當時邊個信咗？點解？' });
+  if (L2) T.push({ k: 'ask', t: S(L2.p) + ' 係' + cfg.roleName.good + '，但第 ' + L2.step + ' 步都報錯咗。係想試人，定係記錯？' });
+  if (sw) T.push({ k: 'ask', t: '第 ' + sw.step + ' 步 ' + S(sw.p) + ' 換位之後，有冇人問佢點解要換？' });
+  if (!T.some(function (x) { return x.k === 'ask'; })) T.push({ k: 'ask', t: '呢局 iPad 冇記低大家講過乜。每人講返一次自己睇過乜，邊個講嘅前後唔夾？' });
+  return GameLog.record(gameName, gl, {
+    win: st.over === cfg.badWin ? 'bad' : 'good', opt: (st.more || st.hot ? (st.more ? '多鴉' : '大辣') : '') + (st.mystery ? ' 神秘人數' : ''), part: whole ? 0 : 1, g: { steps: step, heat: heat },
+    players: st.roles.map(function (r, p) { var m = {}; ['peek', 'swap', 'fake', 'open', 'claim', 'lie', 'help', 'hurt', 'badopen', 'flag'].forEach(function (k) { m[k] = n[p][k]; }); return { name: human(p) ? names[p] : '', kind: human(p) ? 'human' : kinds[p], role: r, m: whole ? m : {} }; }), talk: whole ? T : []
+  });
+}
 
 window.CIN_LINES = {"intro": ["歡迎嚟到巢中鴉！樹上面有個雀巢，入面有六隻蛋，旁邊樹枝仲有三隻。九隻蛋入面有幾隻係烏鴉蛋，其中一隻係烏鴉王蛋，當兩隻計。每人偷偷抽身份：麻雀想雀巢翻出嚟嘅烏鴉蛋唔夠三隻，烏鴉就想雀巢有三隻或以上。輪到你，就揀一樣做：偷睇、換蛋，或者翻蛋。", "Welcome to Crow in the Nest! Up in the tree is a nest with six eggs, and three more sit on the branch beside it. Some of the nine eggs are crow eggs, and one is the King Crow egg, which counts as two. Everyone secretly gets a role. Sparrows want fewer than three crows to turn up in the nest. Crows want three or more. On your turn, do one thing: peek, swap, or reveal."], "rules_peek": ["偷睇：揀一隻未有葉仔嘅蛋，自己偷偷睇，跟住放一塊葉仔喺上面。有葉仔嘅蛋，冇人可以再睇。睇完可以同大家講，講真定講大話都得。", "Peek: pick an egg with no leaf on it, look at it on your own, then put a leaf on it. Nobody can peek at an egg with a leaf. Afterwards you may tell everyone what you saw, truthfully or not."], "rules_swap": ["換蛋：其他人閉眼，你揀兩隻未翻嘅蛋，可以真換，亦可以扮換唔郁。嗰兩隻蛋上面嘅葉仔會收返。", "Swap: everyone else closes their eyes while you pick two unrevealed eggs. You can really swap them, or only pretend. Any leaves on those two eggs go back to the pile."], "rules_reveal": ["翻蛋：要所有蛋上面都冇葉仔先可以翻。揀雀巢入面一隻，翻俾大家睇。翻咗嘅蛋就唔可以再郁。", "Reveal: you can only reveal when no egg has a leaf on it. Pick an egg in the nest and show everyone. A revealed egg can never move again."], "rules_end": ["只要雀巢翻出三隻烏鴉或以上，烏鴉即刻贏。雀巢六隻全部翻晒都唔夠三隻，就係麻雀贏。冇人會出局，就算俾人估中身份都可以繼續玩。", "As soon as three or more crows are revealed in the nest, the Crows win. If all six nest eggs are revealed with fewer than three crows, the Sparrows win. Nobody is ever out, so keep playing even if your role is guessed."], "setup_hint": ["揀幾多人玩，打好每個人個名，然後撳開始。", "Choose how many players, type everyone's name, then tap Start."], "seat_hint": ["每個位可以揀真人或者電腦，電腦有簡單同進階兩個難度。", "Each seat can be a person or the computer, at Easy or Advanced level."], "new_game": ["開新一局。", "Starting a new game."], "resume": ["繼續上次未玩完嗰局。", "Carrying on with your unfinished game."], "crows_1": ["今局有一隻烏鴉。", "There is one Crow this game."], "crows_2": ["今局有兩隻烏鴉。", "There are two Crows this game."], "crows_3": ["今局有三隻烏鴉。", "There are three Crows this game."], "crows_secret": ["今局有幾多隻烏鴉，係秘密。", "How many Crows there are is a secret this game."], "mix_std": ["九隻蛋入面有兩隻烏鴉蛋，加一隻烏鴉王蛋。", "Two crow eggs and one King Crow egg are among the nine eggs."], "mix_more": ["多鴉模式：九隻蛋入面有三隻烏鴉蛋，加一隻烏鴉王蛋。", "More crows: three crow eggs and one King Crow egg are among the nine eggs."], "deal_start": ["而家派身份。每人輪流攞住iPad，自己偷偷睇，唔好俾其他人見到。", "Time to hand out roles. Take turns holding the iPad and look in secret. Do not let anyone else see."], "pass_1": ["將iPad交俾第一位玩家。", "Pass the iPad to player one."], "pass_2": ["將iPad交俾第二位玩家。", "Pass the iPad to player two."], "pass_3": ["將iPad交俾第三位玩家。", "Pass the iPad to player three."], "pass_4": ["將iPad交俾第四位玩家。", "Pass the iPad to player four."], "pass_5": ["將iPad交俾第五位玩家。", "Pass the iPad to player five."], "pass_6": ["將iPad交俾第六位玩家。", "Pass the iPad to player six."], "pass_7": ["將iPad交俾第七位玩家。", "Pass the iPad to player seven."], "pass_8": ["將iPad交俾第八位玩家。", "Pass the iPad to player eight."], "role_hold": ["撳住個掣就見到你嘅身份，放手就收埋。", "Press and hold the button to see your role. Let go to hide it."], "role_next": ["記住咗就撳「睇完」，再交俾下一位。", "Once you have it, tap Done and pass the iPad on."], "deal_done": ["全部人都睇完身份。iPad放返喺枱中間，開始！", "Everyone has seen their role. Put the iPad in the middle of the table and begin!"], "peek_pick": ["撳一隻未有葉仔嘅蛋嚟偷睇。", "Tap an egg with no leaf to peek at it."], "already_marked": ["呢隻蛋有葉仔，冇得睇，揀第二隻。", "That egg has a leaf on it. Pick another one."], "look_away": ["其他人請望開，唔好睇iPad。", "Everyone else, please look away from the iPad."], "peek_hold": ["撳住隻蛋就見到，放手就收埋。", "Press and hold the egg to see it. Let go to hide it."], "peek_none": ["葉仔用晒，要有人換蛋收返葉仔，先可以再偷睇。", "All the leaves are in use. Someone has to swap to free some before anyone can peek again."], "peek_full": ["每隻蛋都有葉仔，冇得再偷睇。", "Every egg has a leaf, so there is nothing left to peek at."], "swap_eyes": ["除咗而家輪到嗰位，所有人閉埋眼！", "Everyone except the current player, close your eyes!"], "swap_pick": ["揀兩隻未翻嘅蛋。", "Pick two unrevealed eggs."], "swap_pick2": ["再揀多一隻。", "Now pick one more."], "swap_confirm": ["撳「換」就真換，撳「扮換」就放返原位。", "Tap Swap to really swap them, or Pretend to put them back where they were."], "reveal_pick": ["揀雀巢入面一隻蛋嚟翻。", "Pick an egg in the nest to reveal."], "reveal_blocked": ["仲有葉仔喺蛋上面。要有人換蛋收返晒葉仔，先可以翻蛋。", "There are still leaves on the eggs. Someone has to swap to clear them all before anyone can reveal."], "reveal_branch": ["樹枝上面嘅蛋唔可以翻，只可以翻雀巢入面嘅。", "Branch eggs cannot be revealed. Only nest eggs can."], "already_open": ["呢隻蛋已經翻咗，唔可以再郁。", "That egg is already revealed and cannot move."], "stall_hint": ["好耐冇人翻蛋喇。記住要冇葉仔先翻得，可以用換蛋收返葉仔。", "Nobody has revealed for a while. Remember: leaves must be cleared first, and swapping clears them."], "cancel": ["取消咗，再揀過。", "Cancelled. Choose again."], "win_crows": ["烏鴉贏咗！雀巢翻出三隻烏鴉或以上。", "The Crows win! Three or more crows turned up in the nest."], "win_sparrows": ["麻雀贏咗！雀巢全部翻晒，烏鴉唔夠三隻。", "The Sparrows win! The whole nest is revealed with fewer than three crows."], "reveal_roles": ["睇下邊個係烏鴉！", "Let us see who the Crows were!"], "role_again": ["想重睇身份嘅玩家，自己攞住iPad，其他人望開。", "The player who wants to check their role again, hold the iPad. Everyone else look away."], "voice_on": ["語音已開。", "Voice on."], "claim_ask": ["想同大家講呢隻係咩蛋？可以講真，亦可以講大話。", "What will you tell the table about this egg? Truth or bluff."], "turn_1": ["第一位，到你喇。", "Player one, you are up."], "turn_2": ["第二位，到你喇。", "Player two, you are up."], "turn_3": ["第三位，到你喇。", "Player three, you are up."], "turn_4": ["第四位，到你喇。", "Player four, you are up."], "turn_5": ["第五位，到你喇。", "Player five, you are up."], "turn_6": ["第六位，到你喇。", "Player six, you are up."], "turn_7": ["第七位，到你喇。", "Player seven, you are up."], "turn_8": ["第八位，到你喇。", "Player eight, you are up."], "choose": ["你可以偷睇、換蛋，或者翻蛋。", "You can peek, swap, or reveal."], "claim_1_sparrow": ["一號蛋？佢話係麻雀蛋。", "Egg one? They say it is a sparrow egg."], "claim_1_crow": ["一號蛋？佢話係烏鴉蛋。", "Egg one? They say it is a crow egg."], "claim_1_king": ["一號蛋？佢話係烏鴉王蛋。", "Egg one? They say it is the King Crow egg."], "claim_2_sparrow": ["二號蛋？佢話係麻雀蛋。", "Egg two? They say it is a sparrow egg."], "claim_2_crow": ["二號蛋？佢話係烏鴉蛋。", "Egg two? They say it is a crow egg."], "claim_2_king": ["二號蛋？佢話係烏鴉王蛋。", "Egg two? They say it is the King Crow egg."], "claim_3_sparrow": ["三號蛋？佢話係麻雀蛋。", "Egg three? They say it is a sparrow egg."], "claim_3_crow": ["三號蛋？佢話係烏鴉蛋。", "Egg three? They say it is a crow egg."], "claim_3_king": ["三號蛋？佢話係烏鴉王蛋。", "Egg three? They say it is the King Crow egg."], "claim_4_sparrow": ["四號蛋？佢話係麻雀蛋。", "Egg four? They say it is a sparrow egg."], "claim_4_crow": ["四號蛋？佢話係烏鴉蛋。", "Egg four? They say it is a crow egg."], "claim_4_king": ["四號蛋？佢話係烏鴉王蛋。", "Egg four? They say it is the King Crow egg."], "claim_5_sparrow": ["五號蛋？佢話係麻雀蛋。", "Egg five? They say it is a sparrow egg."], "claim_5_crow": ["五號蛋？佢話係烏鴉蛋。", "Egg five? They say it is a crow egg."], "claim_5_king": ["五號蛋？佢話係烏鴉王蛋。", "Egg five? They say it is the King Crow egg."], "claim_6_sparrow": ["六號蛋？佢話係麻雀蛋。", "Egg six? They say it is a sparrow egg."], "claim_6_crow": ["六號蛋？佢話係烏鴉蛋。", "Egg six? They say it is a crow egg."], "claim_6_king": ["六號蛋？佢話係烏鴉王蛋。", "Egg six? They say it is the King Crow egg."], "claim_A_sparrow": ["A 蛋？佢話係麻雀蛋。", "Egg a? They say it is a sparrow egg."], "claim_A_crow": ["A 蛋？佢話係烏鴉蛋。", "Egg a? They say it is a crow egg."], "claim_A_king": ["A 蛋？佢話係烏鴉王蛋。", "Egg a? They say it is the King Crow egg."], "claim_B_sparrow": ["B 蛋？佢話係麻雀蛋。", "Egg b? They say it is a sparrow egg."], "claim_B_crow": ["B 蛋？佢話係烏鴉蛋。", "Egg b? They say it is a crow egg."], "claim_B_king": ["B 蛋？佢話係烏鴉王蛋。", "Egg b? They say it is the King Crow egg."], "claim_C_sparrow": ["C 蛋？佢話係麻雀蛋。", "Egg c? They say it is a sparrow egg."], "claim_C_crow": ["C 蛋？佢話係烏鴉蛋。", "Egg c? They say it is a crow egg."], "claim_C_king": ["C 蛋？佢話係烏鴉王蛋。", "Egg c? They say it is the King Crow egg."], "claim_none": ["佢睇完，但係唔講。", "They had a look, but they are not telling."], "bot_swap": ["佢偷偷換咗蛋，可能係真換，亦可能係扮。", "They swapped in secret. Maybe for real, maybe only pretending."], "leaves_back": ["葉仔收返。", "Leaves back to the pile."], "bot_reveal_1": ["佢翻開一號蛋……", "They turn over egg one…"], "bot_reveal_2": ["佢翻開二號蛋……", "They turn over egg two…"], "bot_reveal_3": ["佢翻開三號蛋……", "They turn over egg three…"], "bot_reveal_4": ["佢翻開四號蛋……", "They turn over egg four…"], "bot_reveal_5": ["佢翻開五號蛋……", "They turn over egg five…"], "bot_reveal_6": ["佢翻開六號蛋……", "They turn over egg six…"], "reveal_sparrow": ["麻雀蛋，安全！", "A sparrow egg. Safe!"], "reveal_crow": ["烏鴉蛋！一隻烏鴉。", "A crow egg! One crow."], "reveal_king": ["烏鴉王蛋！一嚟就兩隻！", "The King Crow egg! Two crows in one go!"], "crows_count_2": ["雀巢已經兩隻烏鴉，多一隻就係烏鴉贏！", "Two crows in the nest. One more and the Crows win!"], "last_egg": ["淨返最後一隻蛋！", "Just one nest egg left!"], "discuss": ["大家傾下，邊個似烏鴉？", "Talk it over. Who looks like a Crow?"], "peek_done": ["睇完喇。放低iPad，同大家講係咩蛋，講真定講大話都得。", "Done peeking. Put the iPad down and tell everyone what it was. Truth or bluff, your call."], "swap_done": ["換好喇，大家可以開眼。", "Done. Everyone can open their eyes."]};
 window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有個雀巢，入面有六隻蛋，旁邊樹枝仲有三隻。九隻蛋入面有幾隻係烏鴉蛋，其中一隻係烏鴉王蛋，當兩隻計。每人偷偷抽身份：麻雀想雀巢翻出嚟嘅烏鴉蛋唔夠三隻，烏鴉就想雀巢有三隻或以上。輪到你，就揀一樣做：偷睇、換蛋，或者翻蛋。", "Welcome to Crow in the Nest! Up in the tree is a nest with six eggs, and three more sit on the branch beside it. Some of the nine eggs are crow eggs, and one is the King Crow egg, which counts as two. Everyone secretly gets a role. Sparrows want fewer than three crows to turn up in the nest. Crows want three or more. On your turn, do one thing: peek, swap, or reveal."]], "rules_peek": [["rules_peek", "偷睇：揀一隻未有葉仔嘅蛋，自己偷偷睇，跟住放一塊葉仔喺上面。有葉仔嘅蛋，冇人可以再睇。睇完可以同大家講，講真定講大話都得。", "Peek: pick an egg with no leaf on it, look at it on your own, then put a leaf on it. Nobody can peek at an egg with a leaf. Afterwards you may tell everyone what you saw, truthfully or not."]], "rules_swap": [["rules_swap", "換蛋：其他人閉眼，你揀兩隻未翻嘅蛋，可以真換，亦可以扮換唔郁。嗰兩隻蛋上面嘅葉仔會收返。", "Swap: everyone else closes their eyes while you pick two unrevealed eggs. You can really swap them, or only pretend. Any leaves on those two eggs go back to the pile."]], "rules_reveal": [["rules_reveal", "翻蛋：要所有蛋上面都冇葉仔先可以翻。揀雀巢入面一隻，翻俾大家睇。翻咗嘅蛋就唔可以再郁。", "Reveal: you can only reveal when no egg has a leaf on it. Pick an egg in the nest and show everyone. A revealed egg can never move again."]], "rules_end": [["rules_end", "只要雀巢翻出三隻烏鴉或以上，烏鴉即刻贏。雀巢六隻全部翻晒都唔夠三隻，就係麻雀贏。冇人會出局，就算俾人估中身份都可以繼續玩。", "As soon as three or more crows are revealed in the nest, the Crows win. If all six nest eggs are revealed with fewer than three crows, the Sparrows win. Nobody is ever out, so keep playing even if your role is guessed."]], "setup_hint": [["setup_hint", "揀幾多人玩，打好每個人個名，然後撳開始。", "Choose how many players, type everyone's name, then tap Start."]], "seat_hint": [["seat_hint", "每個位可以揀真人或者電腦，電腦有簡單同進階兩個難度。", "Each seat can be a person or the computer, at Easy or Advanced level."]], "new_game": [["new_game", "開新一局。", "Starting a new game."]], "resume": [["resume", "繼續上次未玩完嗰局。", "Carrying on with your unfinished game."]], "crows_1": [["crows_1", "今局有一隻烏鴉。", "There is one Crow this game."]], "crows_2": [["crows_2", "今局有兩隻烏鴉。", "There are two Crows this game."]], "crows_3": [["crows_3", "今局有三隻烏鴉。", "There are three Crows this game."]], "crows_secret": [["crows_secret", "今局有幾多隻烏鴉，係秘密。", "How many Crows there are is a secret this game."]], "mix_std": [["mix_std", "九隻蛋入面有兩隻烏鴉蛋，加一隻烏鴉王蛋。", "Two crow eggs and one King Crow egg are among the nine eggs."]], "mix_more": [["mix_more", "多鴉模式：九隻蛋入面有三隻烏鴉蛋，加一隻烏鴉王蛋。", "More crows: three crow eggs and one King Crow egg are among the nine eggs."]], "deal_start": [["deal_start", "而家派身份。每人輪流攞住iPad，自己偷偷睇，唔好俾其他人見到。", "Time to hand out roles. Take turns holding the iPad and look in secret. Do not let anyone else see."]], "pass_1": [["pass_1", "將iPad交俾第一位玩家。", "Pass the iPad to player one."]], "pass_2": [["pass_2", "將iPad交俾第二位玩家。", "Pass the iPad to player two."]], "pass_3": [["pass_3", "將iPad交俾第三位玩家。", "Pass the iPad to player three."]], "pass_4": [["pass_4", "將iPad交俾第四位玩家。", "Pass the iPad to player four."]], "pass_5": [["pass_5", "將iPad交俾第五位玩家。", "Pass the iPad to player five."]], "pass_6": [["pass_6", "將iPad交俾第六位玩家。", "Pass the iPad to player six."]], "pass_7": [["pass_7", "將iPad交俾第七位玩家。", "Pass the iPad to player seven."]], "pass_8": [["pass_8", "將iPad交俾第八位玩家。", "Pass the iPad to player eight."]], "role_hold": [["role_hold", "撳住個掣就見到你嘅身份，放手就收埋。", "Press and hold the button to see your role. Let go to hide it."]], "role_next": [["role_next", "記住咗就撳「睇完」，再交俾下一位。", "Once you have it, tap Done and pass the iPad on."]], "deal_done": [["deal_done", "全部人都睇完身份。iPad放返喺枱中間，開始！", "Everyone has seen their role. Put the iPad in the middle of the table and begin!"]], "peek_pick": [["peek_pick", "撳一隻未有葉仔嘅蛋嚟偷睇。", "Tap an egg with no leaf to peek at it."]], "already_marked": [["already_marked", "呢隻蛋有葉仔，冇得睇，揀第二隻。", "That egg has a leaf on it. Pick another one."]], "look_away": [["look_away", "其他人請望開，唔好睇iPad。", "Everyone else, please look away from the iPad."]], "peek_hold": [["peek_hold", "撳住隻蛋就見到，放手就收埋。", "Press and hold the egg to see it. Let go to hide it."]], "peek_none": [["peek_none", "葉仔用晒，要有人換蛋收返葉仔，先可以再偷睇。", "All the leaves are in use. Someone has to swap to free some before anyone can peek again."]], "peek_full": [["peek_full", "每隻蛋都有葉仔，冇得再偷睇。", "Every egg has a leaf, so there is nothing left to peek at."]], "swap_eyes": [["swap_eyes", "除咗而家輪到嗰位，所有人閉埋眼！", "Everyone except the current player, close your eyes!"]], "swap_pick": [["swap_pick", "揀兩隻未翻嘅蛋。", "Pick two unrevealed eggs."]], "swap_pick2": [["swap_pick2", "再揀多一隻。", "Now pick one more."]], "swap_confirm": [["swap_confirm", "撳「換」就真換，撳「扮換」就放返原位。", "Tap Swap to really swap them, or Pretend to put them back where they were."]], "reveal_pick": [["reveal_pick", "揀雀巢入面一隻蛋嚟翻。", "Pick an egg in the nest to reveal."]], "reveal_blocked": [["reveal_blocked", "仲有葉仔喺蛋上面。要有人換蛋收返晒葉仔，先可以翻蛋。", "There are still leaves on the eggs. Someone has to swap to clear them all before anyone can reveal."]], "reveal_branch": [["reveal_branch", "樹枝上面嘅蛋唔可以翻，只可以翻雀巢入面嘅。", "Branch eggs cannot be revealed. Only nest eggs can."]], "already_open": [["already_open", "呢隻蛋已經翻咗，唔可以再郁。", "That egg is already revealed and cannot move."]], "stall_hint": [["stall_hint", "好耐冇人翻蛋喇。記住要冇葉仔先翻得，可以用換蛋收返葉仔。", "Nobody has revealed for a while. Remember: leaves must be cleared first, and swapping clears them."]], "cancel": [["cancel", "取消咗，再揀過。", "Cancelled. Choose again."]], "win_crows": [["win_crows", "烏鴉贏咗！雀巢翻出三隻烏鴉或以上。", "The Crows win! Three or more crows turned up in the nest."]], "win_sparrows": [["win_sparrows", "麻雀贏咗！雀巢全部翻晒，烏鴉唔夠三隻。", "The Sparrows win! The whole nest is revealed with fewer than three crows."]], "reveal_roles": [["reveal_roles", "睇下邊個係烏鴉！", "Let us see who the Crows were!"]], "role_again": [["role_again", "想重睇身份嘅玩家，自己攞住iPad，其他人望開。", "The player who wants to check their role again, hold the iPad. Everyone else look away."]], "voice_on": [["voice_on", "語音已開。", "Voice on."]], "claim_ask": [["claim_ask", "想同大家講呢隻係咩蛋？可以講真，亦可以講大話。", "What will you tell the table about this egg? Truth or bluff."]], "turn_1": [["turn_1__2a", "第一位，到你喇。", "Player one, you are up."], ["turn_1__2b", "輪到第一位玩家，慢慢諗。", "Over to player one. Take your time."], ["turn_1__2c", "好，第一位，你想點？", "Right, player one, what will it be?"]], "turn_2": [["turn_2__2a", "第二位，到你喇。", "Player two, you are up."], ["turn_2__2b", "輪到第二位玩家，慢慢諗。", "Over to player two. Take your time."], ["turn_2__2c", "好，第二位，你想點？", "Right, player two, what will it be?"]], "turn_3": [["turn_3__2a", "第三位，到你喇。", "Player three, you are up."], ["turn_3__2b", "輪到第三位玩家，慢慢諗。", "Over to player three. Take your time."], ["turn_3__2c", "好，第三位，你想點？", "Right, player three, what will it be?"]], "turn_4": [["turn_4__2a", "第四位，到你喇。", "Player four, you are up."], ["turn_4__2b", "輪到第四位玩家，慢慢諗。", "Over to player four. Take your time."], ["turn_4__2c", "好，第四位，你想點？", "Right, player four, what will it be?"]], "turn_5": [["turn_5__2a", "第五位，到你喇。", "Player five, you are up."], ["turn_5__2b", "輪到第五位玩家，慢慢諗。", "Over to player five. Take your time."], ["turn_5__2c", "好，第五位，你想點？", "Right, player five, what will it be?"]], "turn_6": [["turn_6__2a", "第六位，到你喇。", "Player six, you are up."], ["turn_6__2b", "輪到第六位玩家，慢慢諗。", "Over to player six. Take your time."], ["turn_6__2c", "好，第六位，你想點？", "Right, player six, what will it be?"]], "turn_7": [["turn_7__2a", "第七位，到你喇。", "Player seven, you are up."], ["turn_7__2b", "輪到第七位玩家，慢慢諗。", "Over to player seven. Take your time."], ["turn_7__2c", "好，第七位，你想點？", "Right, player seven, what will it be?"]], "turn_8": [["turn_8__2a", "第八位，到你喇。", "Player eight, you are up."], ["turn_8__2b", "輪到第八位玩家，慢慢諗。", "Over to player eight. Take your time."], ["turn_8__2c", "好，第八位，你想點？", "Right, player eight, what will it be?"]], "choose": [["choose__2a", "你可以偷睇、換蛋，或者翻蛋。", "You can peek, swap, or reveal."], ["choose__2b", "揀樣嘢做啦：偷睇、換蛋，定係翻蛋？", "Pick one: peek, swap, or reveal?"]], "claim_1_sparrow": [["claim_1_sparrow__2a", "一號蛋？佢話係麻雀蛋。", "Egg one? They say it is a sparrow egg."], ["claim_1_sparrow__2b", "偷睇完一號蛋，佢話係麻雀蛋。", "After a peek at egg one, they say it is a sparrow egg."]], "claim_1_crow": [["claim_1_crow__2a", "一號蛋？佢話係烏鴉蛋。", "Egg one? They say it is a crow egg."], ["claim_1_crow__2b", "偷睇完一號蛋，佢話係烏鴉蛋。", "After a peek at egg one, they say it is a crow egg."]], "claim_1_king": [["claim_1_king__2a", "一號蛋？佢話係烏鴉王蛋。", "Egg one? They say it is the King Crow egg."], ["claim_1_king__2b", "偷睇完一號蛋，佢話係烏鴉王蛋。", "After a peek at egg one, they say it is the King Crow egg."]], "claim_2_sparrow": [["claim_2_sparrow__2a", "二號蛋？佢話係麻雀蛋。", "Egg two? They say it is a sparrow egg."], ["claim_2_sparrow__2b", "偷睇完二號蛋，佢話係麻雀蛋。", "After a peek at egg two, they say it is a sparrow egg."]], "claim_2_crow": [["claim_2_crow__2a", "二號蛋？佢話係烏鴉蛋。", "Egg two? They say it is a crow egg."], ["claim_2_crow__2b", "偷睇完二號蛋，佢話係烏鴉蛋。", "After a peek at egg two, they say it is a crow egg."]], "claim_2_king": [["claim_2_king__2a", "二號蛋？佢話係烏鴉王蛋。", "Egg two? They say it is the King Crow egg."], ["claim_2_king__2b", "偷睇完二號蛋，佢話係烏鴉王蛋。", "After a peek at egg two, they say it is the King Crow egg."]], "claim_3_sparrow": [["claim_3_sparrow__2a", "三號蛋？佢話係麻雀蛋。", "Egg three? They say it is a sparrow egg."], ["claim_3_sparrow__2b", "偷睇完三號蛋，佢話係麻雀蛋。", "After a peek at egg three, they say it is a sparrow egg."]], "claim_3_crow": [["claim_3_crow__2a", "三號蛋？佢話係烏鴉蛋。", "Egg three? They say it is a crow egg."], ["claim_3_crow__2b", "偷睇完三號蛋，佢話係烏鴉蛋。", "After a peek at egg three, they say it is a crow egg."]], "claim_3_king": [["claim_3_king__2a", "三號蛋？佢話係烏鴉王蛋。", "Egg three? They say it is the King Crow egg."], ["claim_3_king__2b", "偷睇完三號蛋，佢話係烏鴉王蛋。", "After a peek at egg three, they say it is the King Crow egg."]], "claim_4_sparrow": [["claim_4_sparrow__2a", "四號蛋？佢話係麻雀蛋。", "Egg four? They say it is a sparrow egg."], ["claim_4_sparrow__2b", "偷睇完四號蛋，佢話係麻雀蛋。", "After a peek at egg four, they say it is a sparrow egg."]], "claim_4_crow": [["claim_4_crow__2a", "四號蛋？佢話係烏鴉蛋。", "Egg four? They say it is a crow egg."], ["claim_4_crow__2b", "偷睇完四號蛋，佢話係烏鴉蛋。", "After a peek at egg four, they say it is a crow egg."]], "claim_4_king": [["claim_4_king__2a", "四號蛋？佢話係烏鴉王蛋。", "Egg four? They say it is the King Crow egg."], ["claim_4_king__2b", "偷睇完四號蛋，佢話係烏鴉王蛋。", "After a peek at egg four, they say it is the King Crow egg."]], "claim_5_sparrow": [["claim_5_sparrow__2a", "五號蛋？佢話係麻雀蛋。", "Egg five? They say it is a sparrow egg."], ["claim_5_sparrow__2b", "偷睇完五號蛋，佢話係麻雀蛋。", "After a peek at egg five, they say it is a sparrow egg."]], "claim_5_crow": [["claim_5_crow__2a", "五號蛋？佢話係烏鴉蛋。", "Egg five? They say it is a crow egg."], ["claim_5_crow__2b", "偷睇完五號蛋，佢話係烏鴉蛋。", "After a peek at egg five, they say it is a crow egg."]], "claim_5_king": [["claim_5_king__2a", "五號蛋？佢話係烏鴉王蛋。", "Egg five? They say it is the King Crow egg."], ["claim_5_king__2b", "偷睇完五號蛋，佢話係烏鴉王蛋。", "After a peek at egg five, they say it is the King Crow egg."]], "claim_6_sparrow": [["claim_6_sparrow__2a", "六號蛋？佢話係麻雀蛋。", "Egg six? They say it is a sparrow egg."], ["claim_6_sparrow__2b", "偷睇完六號蛋，佢話係麻雀蛋。", "After a peek at egg six, they say it is a sparrow egg."]], "claim_6_crow": [["claim_6_crow__2a", "六號蛋？佢話係烏鴉蛋。", "Egg six? They say it is a crow egg."], ["claim_6_crow__2b", "偷睇完六號蛋，佢話係烏鴉蛋。", "After a peek at egg six, they say it is a crow egg."]], "claim_6_king": [["claim_6_king__2a", "六號蛋？佢話係烏鴉王蛋。", "Egg six? They say it is the King Crow egg."], ["claim_6_king__2b", "偷睇完六號蛋，佢話係烏鴉王蛋。", "After a peek at egg six, they say it is the King Crow egg."]], "claim_A_sparrow": [["claim_A_sparrow__2a", "A 蛋？佢話係麻雀蛋。", "Egg a? They say it is a sparrow egg."], ["claim_A_sparrow__2b", "偷睇完A 蛋，佢話係麻雀蛋。", "After a peek at egg A, they say it is a sparrow egg."]], "claim_A_crow": [["claim_A_crow__2a", "A 蛋？佢話係烏鴉蛋。", "Egg a? They say it is a crow egg."], ["claim_A_crow__2b", "偷睇完A 蛋，佢話係烏鴉蛋。", "After a peek at egg A, they say it is a crow egg."]], "claim_A_king": [["claim_A_king__2a", "A 蛋？佢話係烏鴉王蛋。", "Egg a? They say it is the King Crow egg."], ["claim_A_king__2b", "偷睇完A 蛋，佢話係烏鴉王蛋。", "After a peek at egg A, they say it is the King Crow egg."]], "claim_B_sparrow": [["claim_B_sparrow__2a", "B 蛋？佢話係麻雀蛋。", "Egg b? They say it is a sparrow egg."], ["claim_B_sparrow__2b", "偷睇完B 蛋，佢話係麻雀蛋。", "After a peek at egg B, they say it is a sparrow egg."]], "claim_B_crow": [["claim_B_crow__2a", "B 蛋？佢話係烏鴉蛋。", "Egg b? They say it is a crow egg."], ["claim_B_crow__2b", "偷睇完B 蛋，佢話係烏鴉蛋。", "After a peek at egg B, they say it is a crow egg."]], "claim_B_king": [["claim_B_king__2a", "B 蛋？佢話係烏鴉王蛋。", "Egg b? They say it is the King Crow egg."], ["claim_B_king__2b", "偷睇完B 蛋，佢話係烏鴉王蛋。", "After a peek at egg B, they say it is the King Crow egg."]], "claim_C_sparrow": [["claim_C_sparrow__2a", "C 蛋？佢話係麻雀蛋。", "Egg c? They say it is a sparrow egg."], ["claim_C_sparrow__2b", "偷睇完C 蛋，佢話係麻雀蛋。", "After a peek at egg C, they say it is a sparrow egg."]], "claim_C_crow": [["claim_C_crow__2a", "C 蛋？佢話係烏鴉蛋。", "Egg c? They say it is a crow egg."], ["claim_C_crow__2b", "偷睇完C 蛋，佢話係烏鴉蛋。", "After a peek at egg C, they say it is a crow egg."]], "claim_C_king": [["claim_C_king__2a", "C 蛋？佢話係烏鴉王蛋。", "Egg c? They say it is the King Crow egg."], ["claim_C_king__2b", "偷睇完C 蛋，佢話係烏鴉王蛋。", "After a peek at egg C, they say it is the King Crow egg."]], "claim_none": [["claim_none__2a", "佢睇完，但係唔講。", "They had a look, but they are not telling."], ["claim_none__2b", "佢收埋唔講，你哋自己估。", "They are keeping quiet. Make your own guess."]], "bot_swap": [["bot_swap__2a", "佢偷偷換咗蛋，可能係真換，亦可能係扮。", "They swapped in secret. Maybe for real, maybe only pretending."], ["bot_swap__2b", "有兩隻蛋俾人郁過，真定假，你估下。", "Two eggs were touched. Real swap or fake? You decide."], ["bot_swap__2c", "佢做咗手腳，又或者冇。真換定扮換，冇人知。", "They did something sneaky. Or did they? Nobody knows."]], "leaves_back": [["leaves_back__2a", "葉仔收返。", "Leaves back to the pile."], ["leaves_back__2b", "嗰兩隻蛋上面嘅葉仔，收返入堆。", "The leaves on those eggs go back to the pile."]], "bot_reveal_1": [["bot_reveal_1__2a", "佢翻開一號蛋……", "They turn over egg one…"], ["bot_reveal_1__2b", "一號蛋，翻！", "Egg one, revealed!"]], "bot_reveal_2": [["bot_reveal_2__2a", "佢翻開二號蛋……", "They turn over egg two…"], ["bot_reveal_2__2b", "二號蛋，翻！", "Egg two, revealed!"]], "bot_reveal_3": [["bot_reveal_3__2a", "佢翻開三號蛋……", "They turn over egg three…"], ["bot_reveal_3__2b", "三號蛋，翻！", "Egg three, revealed!"]], "bot_reveal_4": [["bot_reveal_4__2a", "佢翻開四號蛋……", "They turn over egg four…"], ["bot_reveal_4__2b", "四號蛋，翻！", "Egg four, revealed!"]], "bot_reveal_5": [["bot_reveal_5__2a", "佢翻開五號蛋……", "They turn over egg five…"], ["bot_reveal_5__2b", "五號蛋，翻！", "Egg five, revealed!"]], "bot_reveal_6": [["bot_reveal_6__2a", "佢翻開六號蛋……", "They turn over egg six…"], ["bot_reveal_6__2b", "六號蛋，翻！", "Egg six, revealed!"]], "reveal_sparrow": [["reveal_sparrow__2a", "麻雀蛋，安全！", "A sparrow egg. Safe!"], ["reveal_sparrow__2b", "係麻雀蛋，鬆一口氣。", "A sparrow egg. Phew."], ["reveal_sparrow__2c", "普通麻雀蛋，冇事。", "Just a sparrow egg. All clear."]], "reveal_crow": [["reveal_crow__2a", "烏鴉蛋！一隻烏鴉。", "A crow egg! One crow."], ["reveal_crow__2b", "哎呀，係烏鴉蛋，加一隻。", "Oh no, a crow egg. Add one."], ["reveal_crow__2c", "嘩，黑麻麻，係烏鴉蛋！", "Ooh, dark and spotty. A crow egg!"]], "reveal_king": [["reveal_king__2a", "烏鴉王蛋！一嚟就兩隻！", "The King Crow egg! Two crows in one go!"], ["reveal_king__2b", "大件事，係烏鴉王蛋，當兩隻烏鴉！", "Uh oh, the King Crow egg. That counts as two!"]], "crows_count_2": [["crows_count_2__2a", "雀巢已經兩隻烏鴉，多一隻就係烏鴉贏！", "Two crows in the nest. One more and the Crows win!"], ["crows_count_2__2b", "好危險，兩隻烏鴉喇！再翻到一隻，烏鴉就贏。", "Careful, that is two! One more crow and the Crows take it."]], "last_egg": [["last_egg__2a", "淨返最後一隻蛋！", "Just one nest egg left!"], ["last_egg__2b", "最後一隻蛋喇，成敗在此。", "Last egg in the nest. This is it."]], "discuss": [["discuss__2a", "大家傾下，邊個似烏鴉？", "Talk it over. Who looks like a Crow?"], ["discuss__2b", "嗯……邊個講緊大話？傾下先。", "Hmm… has someone been bluffing? Discuss."], ["discuss__2c", "可能有人呃緊你哋，估下係邊個。", "Someone might be fibbing. Who could it be?"]], "peek_done": [["peek_done__2a", "睇完喇。放低iPad，同大家講係咩蛋，講真定講大話都得。", "Done peeking. Put the iPad down and tell everyone what it was. Truth or bluff, your call."], ["peek_done__2b", "好，睇完喇。你想同大家點講？真定假，你話事。", "Right, seen it. What will you tell the table? True or not, it is up to you."]], "swap_done": [["swap_done__2a", "換好喇，大家可以開眼。", "Done. Everyone can open their eyes."], ["swap_done__2b", "搞掂，打開眼睇下。", "All done. Eyes open!"]]};
@@ -1118,6 +1335,17 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     else if (t !== 'sparrow' && Math.random() < .5) keys.push('discuss');
     return keys;
   }
+  // game record for the score Sheet, and the "俾大家傾" list (built from the record, works offline)
+  const GL_GAME = 'crow-in-the-nest';
+  function glRecord() {
+    const st = game.st;
+    if (!st.gl) { st.gl = GameLog.begin(GL_GAME); saveGame(); } // a game started on the old version
+    let rec = null; try { rec = gameRecord(GL_GAME, st, game.names, game.kinds, REVIEW_CFG, st.gl); } catch (e) { console.warn(e); }
+    $('#overTalk').innerHTML = ''; $('#overLog').innerHTML = '';
+    if (!rec) return;
+    if (game.kinds && game.kinds.some(k => k === 'human') ) GameLog.finish(rec);
+    GameLog.talk($('#overTalk'), rec, i => game.names[i]); GameLog.panel($('#overLog'), rec.gid);
+  }
   function gameOver() {
     const st = game.st;
     if (!st.log.some(e => e.a === 'end')) st.log.push({ a: 'end', w: st.over }); game.reveal = false; saveGame(); refresh();
@@ -1130,6 +1358,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
       : `雀巢翻晒，得 ${h} 隻烏鴉。 · The whole nest is revealed with only ${h} crow${h === 1 ? '' : 's'}.`;
     clearTimeout(botTimer);
     $('#overList').innerHTML = st.roles.map((r, p) => `<li>${who(p)}<span class="tag ${r}">${r === 'crow' ? '🐦‍⬛ 烏鴉 Crow' : '🐦 麻雀 Sparrow'}</span></li>`).join('');
+    glRecord();
     setTimeout(() => { if (!$('#over').open) $('#over').showModal(); }, st.log.length ? 900 : 0);
   }
 
@@ -1152,7 +1381,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
   }
   function readNames() { for (let p = 0; p < prefs.n; p++) { const i = $('#nm' + p), k = $('#kd' + p); if (i) prefs.names[p] = i.value.trim().slice(0, 12); if (k) prefs.kinds[p] = k.value; } }
   function openSetup() { stopVoice(); clearTimeout(botTimer); renderSetup(); if (!$('#setup').open) $('#setup').showModal(); say(['setup_hint', 'seat_hint']); }
-  const newState = (n, more, mystery) => D.newGame(n, { mystery, more });
+  const newState = (n, more, mystery) => { const st = D.newGame(n, { mystery, more }); st.gl = GameLog.begin(GL_GAME); return st; }; // gl: this game's record id, kept in the save
 
   $('#mixSel').querySelectorAll('button').forEach(b => b.onclick = () => { readNames(); prefs.mix = b.dataset.v; savePrefs(); renderSetup(); });
   $('#voiceSel').querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -1236,7 +1465,7 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
   let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(refresh, 120); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (window.speechSynthesis) try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
-  findClips(); setMuteBtn();
+  findClips(); setMuteBtn(); GameLog.toggle($('#glToggle'));
 
   // start: show the last game behind the setup screen
   const g0 = loadGame();
