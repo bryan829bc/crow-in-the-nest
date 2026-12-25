@@ -131,6 +131,16 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   #actions button .ic { width: auto; }
   #log { max-height: 120px; flex: none; }
 }
+#reviewBody { max-height: 66dvh; overflow: auto; font-size: 16px; line-height: 1.55; }
+#reviewBody h3 { margin: 14px 0 6px; } #reviewBody ul, #reviewBody ol { padding-left: 22px; margin: 4px 0; }
+#reviewBody .lead { font-size: 18px; font-weight: 700; margin: 4px 0 8px; }
+#reviewBody .bad { color: #b3122a; } #reviewBody .good { color: #2f7a43; }
+#reviewBody .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 99px; margin-right: 4px; }
+#reviewBody .tag.fact { background: #2f7a43; color: #fff; } #reviewBody .tag.guess { background: #e8b13a; color: #2b2118; }
+#reviewBody .why { font-size: 14px; color: #7a6a58; } #reviewBody .truth { font-size: 14px; color: #7a6a58; }
+#reviewBody .tl li { padding: 3px 0; } #reviewBody .tl li.sub { list-style: none; margin-left: 10px; font-size: 15px; }
+#reviewBody .tm { font-variant-numeric: tabular-nums; color: #7a6a58; margin-right: 6px; font-size: 13px; }
+#reviewBody .note { font-size: 13px; color: #7a6a58; margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -199,6 +209,12 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   <div class="drow"><button id="logClose" class="primary">關閉<small>Close</small></button></div>
 </dialog>
 
+<dialog id="reviewDlg">
+  <h2>完場復盤 <small>Game review, for the table to discuss</small></h2>
+  <div id="reviewBody"></div>
+  <div class="drow"><button id="reviewClose" class="primary">關閉<small>Close</small></button></div>
+</dialog>
+
 <dialog id="whoDlg">
   <h2>邊個想重睇身份？<small>Who wants to check their role?</small></h2>
   <div id="whoList"></div>
@@ -209,6 +225,7 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   <h2 id="overTitle"></h2>
   <p id="overSub"></p>
   <ul id="overList"></ul>
+  <div class="drow"><button id="overReview">🔍 完場復盤<small>Review</small></button></div>
   <div class="drow"><button id="overBoard">睇晒啲蛋<small>See the eggs</small></button><button id="overSetup">改設定<small>Settings</small></button><button id="overAgain" class="primary">再玩<small>Play again</small></button></div>
 </dialog>
 
@@ -482,6 +499,119 @@ dialog button small { color: #7a6a58; } dialog button.primary small { color: #d8
   }
 
   root.CIN_BOTS = { publicView, init, observe, choose, claim, tell, play, makeMems };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// Post-game review shared by 巢中鴉 and 點心搞局: built only from what the game recorded, shown only after the game ends.
+// Each point is marked 事實 (worked out from the record) or 推測 (a guess, with its reason). The app cannot hear table talk.
+(function (root) {
+  'use strict';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // cfg: { nest, weight: {type: n}, typeName(t), posName(i), roleName: {bad, good}, bad: 'crow'|'imp', kinds: {peek, swap, reveal, claim},
+  //        badThing, goodSide, badSide, verbPeek, verbSwap, verbReveal, canFake, clock(at) }
+  function build(st, names, cfg) {
+    const n = st.n, nm = p => esc(names[p] || `玩家${p + 1}`), role = p => st.roles[p] === cfg.bad ? 'bad' : 'good';
+    const tagRole = p => `${nm(p)}（${role(p) === 'bad' ? cfg.roleName.bad : cfg.roleName.good}）`;
+    const W = t => cfg.weight[t] || 0, inNest = i => i < cfg.nest;
+    const K = cfg.kinds;
+    const know = Array.from({ length: n }, () => ({}));   // what each player could know about each position
+    const claims = {};                                    // position -> latest public claim {p, t, step, clean}
+    const points = [], timeline = [];
+    const lastPeek = {};                                  // 'p:i' -> seen type
+    const flagged = Array.from({ length: n }, () => []);  // steps that may have given a bad-side player away
+    let step = 0, truthMoment = null, missing = false; const opened = {};
+    const F = (txt) => ({ kind: 'fact', txt }), G = (txt, why) => ({ kind: 'guess', txt, why });
+    for (const e of st.log) {
+      const tm = e.at && cfg.clock ? `<span class="tm">${cfg.clock(e.at)}</span>` : '';
+      if (e.a === K.peek) {
+        step++;
+        const seen = e.x && e.x.t;
+        if (seen) { know[e.p][e.i] = seen; lastPeek[`${e.p}:${e.i}`] = seen; } else missing = true;
+        timeline.push(`<li>${tm}<b>#${step}</b> ${nm(e.p)} ${cfg.verbPeek} ${cfg.posName(e.i)}<div class="truth">${seen ? `真相：見到${cfg.typeName(seen)}` : '真相：舊局冇記低'}</div></li>`);
+      } else if (e.a === K.claim) {
+        const seen = lastPeek[`${e.p}:${e.i}`];
+        if (e.t) claims[e.i] = { p: e.p, t: e.t, step, clean: true, seen, swaps: 0 };
+        let truth = '';
+        if (e.t && seen) {
+          const lie = e.t !== seen;
+          truth = lie ? `講大話：其實見到${cfg.typeName(seen)}` : '講真話';
+          if (lie) {
+            points.push(F(`第 ${step} 步：${tagRole(e.p)}見到${cfg.posName(e.i)}係${cfg.typeName(seen)}，但話係${cfg.typeName(e.t)}。` +
+              (role(e.p) === 'bad' ? '' : `佢係${cfg.roleName.good}，講大話會令自己隊誤會。`)));
+          }
+        }
+        timeline.push(`<li class="sub">${nm(e.p)} 話${cfg.posName(e.i)}${e.t ? '係' + cfg.typeName(e.t) : '：唔講'}${truth ? `<div class="truth">${truth}</div>` : ''}</li>`);
+      } else if (e.a === K.swap) {
+        step++;
+        const x = e.x; let truth = '真相：舊局冇記低';
+        // the table only knows a swap left a claimed spot alone when both cleared marks were on other spots (巢中鴉 leaves)
+        for (const [pos, c] of Object.entries(claims)) { c.swaps++; if (!(e.cl && e.cl.length === 2 && !e.cl.includes(+pos))) c.clean = false; }
+        if (x) {
+          const fake = !!x.fake, before = Object.assign({}, know[e.p]);
+          truth = fake ? `真相：扮換，${cfg.posName(x.i)}同${cfg.posName(x.j)}冇郁過` : `真相：${cfg.posName(x.i)}（${cfg.typeName(x.ti)}）同${cfg.posName(x.j)}（${cfg.typeName(x.tj)}）對調`;
+          if (!fake) {
+            const delta = (inNest(x.i) ? W(x.tj) - W(x.ti) : 0) + (inNest(x.j) ? W(x.ti) - W(x.tj) : 0);
+            if (delta) {
+              const helpsBad = delta > 0, own = (role(e.p) === 'bad') === helpsBad;
+              const moved = helpsBad ? `將${cfg.badThing}換入${cfg.nestName}` : `將${cfg.badThing}換出${cfg.nestName}`;
+              const knewI = before[x.i], knewJ = before[x.j];
+              points.push(F(`第 ${step} 步：${tagRole(e.p)}${moved}（${cfg.posName(x.i)}↔${cfg.posName(x.j)}），幫咗${helpsBad ? cfg.badSide : cfg.goodSide}${own ? '。' : '，即係幫錯手。'}`));
+              if (!own) points.push(knewI && knewJ ? F(`${nm(e.p)}之前睇過呢兩個位，應該知道入面係乜。`)
+                : G(`${nm(e.p)}可能唔知入面係乜。`, `佢之前冇睇過${!knewI && !knewJ ? '呢兩個位' : (knewI ? cfg.posName(x.j) : cfg.posName(x.i))}，或者睇完之後有人換過。`));
+            }
+            [know[e.p][x.i], know[e.p][x.j]] = [before[x.j], before[x.i]];
+          }
+          for (let q = 0; q < n; q++) if (q !== e.p) for (const k in know[q]) if (!opened[k]) delete know[q][k];
+        } else { missing = true; for (let q = 0; q < n; q++) for (const k in know[q]) if (!opened[k]) delete know[q][k]; }
+        const back = e.back ? `，收返 ${e.back} ${cfg.markName || "份記號"}` : '';
+        timeline.push(`<li>${tm}<b>#${step}</b> ${nm(e.p)} ${cfg.verbSwap}${back}<div class="truth">${truth}</div></li>`);
+      } else if (e.a === K.reveal) {
+        step++;
+        const t = e.t, w = W(t), knew = know[e.p][e.i], c = claims[e.i];
+        if (w) {
+          const own = role(e.p) === 'bad';
+          if (!own && knew === t) points.push(F(`第 ${step} 步：${tagRole(e.p)}之前睇過${cfg.posName(e.i)}，明知係${cfg.typeName(t)}都${cfg.verbReveal}咗，幫錯手。`));
+          else if (!own && c && W(c.t) > 0) points.push(G(`第 ${step} 步：${tagRole(e.p)}${cfg.verbReveal}咗${nm(c.p)}話係${cfg.typeName(c.t)}嘅${cfg.posName(e.i)}。`, `可能唔信${nm(c.p)}，或者冇留意佢講過乜。`));
+          else if (own && c && W(c.t) > 0 && c.p !== e.p) { points.push(G(`第 ${step} 步：${tagRole(e.p)}專登${cfg.verbReveal}咗有人話係${cfg.typeName(c.t)}嘅位，可能露底。`, `${cfg.roleName.good}通常唔會揀人哋話有問題嘅位。`)); flagged[e.p].push(step); }
+          else if (own && knew === t) { points.push(F(`第 ${step} 步：${tagRole(e.p)}之前睇過${cfg.posName(e.i)}，知道係${cfg.typeName(t)}都${cfg.verbReveal}。`)); flagged[e.p].push(step); }
+        }
+        if (c && c.t !== t) {
+          if (c.clean) {
+            points.push(F(`第 ${step} 步：${cfg.posName(e.i)}翻出係${cfg.typeName(t)}，同${nm(c.p)}喺第 ${c.step} 步講嘅（${cfg.typeName(c.t)}）唔同，而中間冇人換過：由呢一刻起，大家可以肯定${nm(c.p)}講大話。`));
+            if (role(c.p) === 'bad') { flagged[c.p].push(step); if (!truthMoment) truthMoment = { step, p: c.p }; }
+          } else {
+            if (c.seen && c.seen !== c.t && role(c.p) === 'bad') {
+              flagged[c.p].push(step);
+              if (!truthMoment) truthMoment = { step, p: c.p, guess: true, swaps: c.swaps };
+            }
+            points.push(G(`第 ${step} 步：${cfg.posName(e.i)}翻出係${cfg.typeName(t)}，同${nm(c.p)}喺第 ${c.step} 步講嘅唔同。`,
+              c.seen && c.seen !== c.t ? `${nm(c.p)}真係講大話，但中間有人換過，所以當時大家唔可以肯定。` : `${nm(c.p)}其實講真話，係之後有人換過位。`));
+          }
+        }
+        opened[e.i] = true; for (let q = 0; q < n; q++) know[q][e.i] = t;
+        delete claims[e.i];
+        timeline.push(`<li>${tm}<b>#${step}</b> ${nm(e.p)} ${cfg.verbReveal}${cfg.posName(e.i)}：${cfg.typeName(t)}</li>`);
+      } else if (e.a === 'cancel') {
+        timeline.push(`<li class="sub">${tm}${nm(e.p)} 取消咗</li>`);
+      } else if (e.a === 'role') {
+        timeline.push(`<li class="sub">${tm}${nm(e.p)} 重睇身份</li>`);
+      }
+    }
+    const bads = st.roles.map((r, p) => r === cfg.bad ? p : -1).filter(p => p >= 0);
+    const tag = k => k === 'fact' ? '<span class="tag fact">事實</span>' : '<span class="tag guess">推測</span>';
+    const winBad = st.over === cfg.badWin;
+    let h = `<div class="rv">`;
+    h += `<p class="lead">${winBad ? cfg.badSide : cfg.goodSide}贏。${cfg.result(st)}</p>`;
+    h += `<h3>身份</h3><ul class="roles">${st.roles.map((r, p) => `<li>${nm(p)}：<b class="${role(p)}">${role(p) === 'bad' ? cfg.roleName.bad : cfg.roleName.good}</b></li>`).join('')}</ul>`;
+    h += `<h3>邊步露底</h3><ul>${bads.map(p => flagged[p].length ? `<li>${nm(p)}：第 ${[...new Set(flagged[p])].join('、')} 步</li>` : `<li>${nm(p)}：紀錄入面冇明顯露底</li>`).join('')}</ul>`;
+    h += `<h3>最早可以知真相</h3><p>${!truthMoment ? '紀錄入面冇一步露出邊個講大話，要靠大家傾計。'
+      : truthMoment.guess ? `${tag('guess')} 第 ${truthMoment.step} 步翻出嚟同${nm(truthMoment.p)}講過嘅唔同，係第一個疑點。<span class="why">原因：中間有 ${truthMoment.swaps} 次換位，所以當時唔可以肯定，但值得懷疑。</span>`
+      : `${tag('fact')} 第 ${truthMoment.step} 步之後，大家已經可以肯定${nm(truthMoment.p)}講大話。`}</p>`;
+    h += `<h3>重點</h3>${points.length ? `<ul class="pts">${points.map(x => `<li>${tag(x.kind)} ${x.txt}${x.why ? `<div class="why">原因：${x.why}</div>` : ''}</li>`).join('')}</ul>` : '<p>呢局冇講大話、冇幫錯手嘅紀錄。</p>'}`;
+    h += `<h3>每步回顧</h3><ol class="tl">${timeline.join('')}</ol>`;
+    h += `<p class="note">${missing ? '有啲步係舊版遊戲玩嘅，冇記低真相。' : ''}「事實」係由 iPad 紀錄計出嚟；「推測」係估，有寫原因。App 聽唔到大家傾計，所以唔會評大家講過乜。</p></div>`;
+    return { html: h, points, flagged, truthMoment, steps: step, missing };
+  }
+  root.GAME_REVIEW = { build };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 window.CIN_LINES = {"intro": ["歡迎嚟到巢中鴉！樹上面有個雀巢，入面有六隻蛋，旁邊樹枝仲有三隻。九隻蛋入面有幾隻係烏鴉蛋，其中一隻係烏鴉王蛋，當兩隻計。每人偷偷抽身份：麻雀想雀巢翻出嚟嘅烏鴉蛋唔夠三隻，烏鴉就想雀巢有三隻或以上。輪到你，就揀一樣做：偷睇、換蛋，或者翻蛋。", "Welcome to Crow in the Nest! Up in the tree is a nest with six eggs, and three more sit on the branch beside it. Some of the nine eggs are crow eggs, and one is the King Crow egg, which counts as two. Everyone secretly gets a role. Sparrows want fewer than three crows to turn up in the nest. Crows want three or more. On your turn, do one thing: peek, swap, or reveal."], "rules_peek": ["偷睇：揀一隻未有葉仔嘅蛋，自己偷偷睇，跟住放一塊葉仔喺上面。有葉仔嘅蛋，冇人可以再睇。睇完可以同大家講，講真定講大話都得。", "Peek: pick an egg with no leaf on it, look at it on your own, then put a leaf on it. Nobody can peek at an egg with a leaf. Afterwards you may tell everyone what you saw, truthfully or not."], "rules_swap": ["換蛋：其他人閉眼，你揀兩隻未翻嘅蛋，可以真換，亦可以扮換唔郁。嗰兩隻蛋上面嘅葉仔會收返。", "Swap: everyone else closes their eyes while you pick two unrevealed eggs. You can really swap them, or only pretend. Any leaves on those two eggs go back to the pile."], "rules_reveal": ["翻蛋：要所有蛋上面都冇葉仔先可以翻。揀雀巢入面一隻，翻俾大家睇。翻咗嘅蛋就唔可以再郁。", "Reveal: you can only reveal when no egg has a leaf on it. Pick an egg in the nest and show everyone. A revealed egg can never move again."], "rules_end": ["只要雀巢翻出三隻烏鴉或以上，烏鴉即刻贏。雀巢六隻全部翻晒都唔夠三隻，就係麻雀贏。冇人會出局，就算俾人估中身份都可以繼續玩。", "As soon as three or more crows are revealed in the nest, the Crows win. If all six nest eggs are revealed with fewer than three crows, the Sparrows win. Nobody is ever out, so keep playing even if your role is guessed."], "setup_hint": ["揀幾多人玩，打好每個人個名，然後撳開始。", "Choose how many players, type everyone's name, then tap Start."], "seat_hint": ["每個位可以揀真人或者電腦，電腦有簡單同進階兩個難度。", "Each seat can be a person or the computer, at Easy or Advanced level."], "new_game": ["開新一局。", "Starting a new game."], "resume": ["繼續上次未玩完嗰局。", "Carrying on with your unfinished game."], "crows_1": ["今局有一隻烏鴉。", "There is one Crow this game."], "crows_2": ["今局有兩隻烏鴉。", "There are two Crows this game."], "crows_3": ["今局有三隻烏鴉。", "There are three Crows this game."], "crows_secret": ["今局有幾多隻烏鴉，係秘密。", "How many Crows there are is a secret this game."], "mix_std": ["九隻蛋入面有兩隻烏鴉蛋，加一隻烏鴉王蛋。", "Two crow eggs and one King Crow egg are among the nine eggs."], "mix_more": ["多鴉模式：九隻蛋入面有三隻烏鴉蛋，加一隻烏鴉王蛋。", "More crows: three crow eggs and one King Crow egg are among the nine eggs."], "deal_start": ["而家派身份。每人輪流攞住iPad，自己偷偷睇，唔好俾其他人見到。", "Time to hand out roles. Take turns holding the iPad and look in secret. Do not let anyone else see."], "pass_1": ["將iPad交俾第一位玩家。", "Pass the iPad to player one."], "pass_2": ["將iPad交俾第二位玩家。", "Pass the iPad to player two."], "pass_3": ["將iPad交俾第三位玩家。", "Pass the iPad to player three."], "pass_4": ["將iPad交俾第四位玩家。", "Pass the iPad to player four."], "pass_5": ["將iPad交俾第五位玩家。", "Pass the iPad to player five."], "pass_6": ["將iPad交俾第六位玩家。", "Pass the iPad to player six."], "pass_7": ["將iPad交俾第七位玩家。", "Pass the iPad to player seven."], "pass_8": ["將iPad交俾第八位玩家。", "Pass the iPad to player eight."], "role_hold": ["撳住個掣就見到你嘅身份，放手就收埋。", "Press and hold the button to see your role. Let go to hide it."], "role_next": ["記住咗就撳「睇完」，再交俾下一位。", "Once you have it, tap Done and pass the iPad on."], "deal_done": ["全部人都睇完身份。iPad放返喺枱中間，開始！", "Everyone has seen their role. Put the iPad in the middle of the table and begin!"], "peek_pick": ["撳一隻未有葉仔嘅蛋嚟偷睇。", "Tap an egg with no leaf to peek at it."], "already_marked": ["呢隻蛋有葉仔，冇得睇，揀第二隻。", "That egg has a leaf on it. Pick another one."], "look_away": ["其他人請望開，唔好睇iPad。", "Everyone else, please look away from the iPad."], "peek_hold": ["撳住隻蛋就見到，放手就收埋。", "Press and hold the egg to see it. Let go to hide it."], "peek_none": ["葉仔用晒，要有人換蛋收返葉仔，先可以再偷睇。", "All the leaves are in use. Someone has to swap to free some before anyone can peek again."], "peek_full": ["每隻蛋都有葉仔，冇得再偷睇。", "Every egg has a leaf, so there is nothing left to peek at."], "swap_eyes": ["除咗而家輪到嗰位，所有人閉埋眼！", "Everyone except the current player, close your eyes!"], "swap_pick": ["揀兩隻未翻嘅蛋。", "Pick two unrevealed eggs."], "swap_pick2": ["再揀多一隻。", "Now pick one more."], "swap_confirm": ["撳「換」就真換，撳「扮換」就放返原位。", "Tap Swap to really swap them, or Pretend to put them back where they were."], "reveal_pick": ["揀雀巢入面一隻蛋嚟翻。", "Pick an egg in the nest to reveal."], "reveal_blocked": ["仲有葉仔喺蛋上面。要有人換蛋收返晒葉仔，先可以翻蛋。", "There are still leaves on the eggs. Someone has to swap to clear them all before anyone can reveal."], "reveal_branch": ["樹枝上面嘅蛋唔可以翻，只可以翻雀巢入面嘅。", "Branch eggs cannot be revealed. Only nest eggs can."], "already_open": ["呢隻蛋已經翻咗，唔可以再郁。", "That egg is already revealed and cannot move."], "stall_hint": ["好耐冇人翻蛋喇。記住要冇葉仔先翻得，可以用換蛋收返葉仔。", "Nobody has revealed for a while. Remember: leaves must be cleared first, and swapping clears them."], "cancel": ["取消咗，再揀過。", "Cancelled. Choose again."], "win_crows": ["烏鴉贏咗！雀巢翻出三隻烏鴉或以上。", "The Crows win! Three or more crows turned up in the nest."], "win_sparrows": ["麻雀贏咗！雀巢全部翻晒，烏鴉唔夠三隻。", "The Sparrows win! The whole nest is revealed with fewer than three crows."], "reveal_roles": ["睇下邊個係烏鴉！", "Let us see who the Crows were!"], "role_again": ["想重睇身份嘅玩家，自己攞住iPad，其他人望開。", "The player who wants to check their role again, hold the iPad. Everyone else look away."], "voice_on": ["語音已開。", "Voice on."], "claim_ask": ["想同大家講呢隻係咩蛋？可以講真，亦可以講大話。", "What will you tell the table about this egg? Truth or bluff."], "turn_1": ["第一位，到你喇。", "Player one, you are up."], "turn_2": ["第二位，到你喇。", "Player two, you are up."], "turn_3": ["第三位，到你喇。", "Player three, you are up."], "turn_4": ["第四位，到你喇。", "Player four, you are up."], "turn_5": ["第五位，到你喇。", "Player five, you are up."], "turn_6": ["第六位，到你喇。", "Player six, you are up."], "turn_7": ["第七位，到你喇。", "Player seven, you are up."], "turn_8": ["第八位，到你喇。", "Player eight, you are up."], "choose": ["你可以偷睇、換蛋，或者翻蛋。", "You can peek, swap, or reveal."], "claim_1_sparrow": ["一號蛋？佢話係麻雀蛋。", "Egg one? They say it is a sparrow egg."], "claim_1_crow": ["一號蛋？佢話係烏鴉蛋。", "Egg one? They say it is a crow egg."], "claim_1_king": ["一號蛋？佢話係烏鴉王蛋。", "Egg one? They say it is the King Crow egg."], "claim_2_sparrow": ["二號蛋？佢話係麻雀蛋。", "Egg two? They say it is a sparrow egg."], "claim_2_crow": ["二號蛋？佢話係烏鴉蛋。", "Egg two? They say it is a crow egg."], "claim_2_king": ["二號蛋？佢話係烏鴉王蛋。", "Egg two? They say it is the King Crow egg."], "claim_3_sparrow": ["三號蛋？佢話係麻雀蛋。", "Egg three? They say it is a sparrow egg."], "claim_3_crow": ["三號蛋？佢話係烏鴉蛋。", "Egg three? They say it is a crow egg."], "claim_3_king": ["三號蛋？佢話係烏鴉王蛋。", "Egg three? They say it is the King Crow egg."], "claim_4_sparrow": ["四號蛋？佢話係麻雀蛋。", "Egg four? They say it is a sparrow egg."], "claim_4_crow": ["四號蛋？佢話係烏鴉蛋。", "Egg four? They say it is a crow egg."], "claim_4_king": ["四號蛋？佢話係烏鴉王蛋。", "Egg four? They say it is the King Crow egg."], "claim_5_sparrow": ["五號蛋？佢話係麻雀蛋。", "Egg five? They say it is a sparrow egg."], "claim_5_crow": ["五號蛋？佢話係烏鴉蛋。", "Egg five? They say it is a crow egg."], "claim_5_king": ["五號蛋？佢話係烏鴉王蛋。", "Egg five? They say it is the King Crow egg."], "claim_6_sparrow": ["六號蛋？佢話係麻雀蛋。", "Egg six? They say it is a sparrow egg."], "claim_6_crow": ["六號蛋？佢話係烏鴉蛋。", "Egg six? They say it is a crow egg."], "claim_6_king": ["六號蛋？佢話係烏鴉王蛋。", "Egg six? They say it is the King Crow egg."], "claim_A_sparrow": ["A 蛋？佢話係麻雀蛋。", "Egg a? They say it is a sparrow egg."], "claim_A_crow": ["A 蛋？佢話係烏鴉蛋。", "Egg a? They say it is a crow egg."], "claim_A_king": ["A 蛋？佢話係烏鴉王蛋。", "Egg a? They say it is the King Crow egg."], "claim_B_sparrow": ["B 蛋？佢話係麻雀蛋。", "Egg b? They say it is a sparrow egg."], "claim_B_crow": ["B 蛋？佢話係烏鴉蛋。", "Egg b? They say it is a crow egg."], "claim_B_king": ["B 蛋？佢話係烏鴉王蛋。", "Egg b? They say it is the King Crow egg."], "claim_C_sparrow": ["C 蛋？佢話係麻雀蛋。", "Egg c? They say it is a sparrow egg."], "claim_C_crow": ["C 蛋？佢話係烏鴉蛋。", "Egg c? They say it is a crow egg."], "claim_C_king": ["C 蛋？佢話係烏鴉王蛋。", "Egg c? They say it is the King Crow egg."], "claim_none": ["佢睇完，但係唔講。", "They had a look, but they are not telling."], "bot_swap": ["佢偷偷換咗蛋，可能係真換，亦可能係扮。", "They swapped in secret. Maybe for real, maybe only pretending."], "leaves_back": ["葉仔收返。", "Leaves back to the pile."], "bot_reveal_1": ["佢翻開一號蛋……", "They turn over egg one…"], "bot_reveal_2": ["佢翻開二號蛋……", "They turn over egg two…"], "bot_reveal_3": ["佢翻開三號蛋……", "They turn over egg three…"], "bot_reveal_4": ["佢翻開四號蛋……", "They turn over egg four…"], "bot_reveal_5": ["佢翻開五號蛋……", "They turn over egg five…"], "bot_reveal_6": ["佢翻開六號蛋……", "They turn over egg six…"], "reveal_sparrow": ["麻雀蛋，安全！", "A sparrow egg. Safe!"], "reveal_crow": ["烏鴉蛋！一隻烏鴉。", "A crow egg! One crow."], "reveal_king": ["烏鴉王蛋！一嚟就兩隻！", "The King Crow egg! Two crows in one go!"], "crows_count_2": ["雀巢已經兩隻烏鴉，多一隻就係烏鴉贏！", "Two crows in the nest. One more and the Crows win!"], "last_egg": ["淨返最後一隻蛋！", "Just one nest egg left!"], "discuss": ["大家傾下，邊個似烏鴉？", "Talk it over. Who looks like a Crow?"], "peek_done": ["睇完喇。放低iPad，同大家講係咩蛋，講真定講大話都得。", "Done peeking. Put the iPad down and tell everyone what it was. Truth or bluff, your call."], "swap_done": ["換好喇，大家可以開眼。", "Done. Everyone can open their eyes."]};
@@ -1087,6 +1217,18 @@ window.CIN_VARIANTS = {"intro": [["intro", "歡迎嚟到巢中鴉！樹上面有
     game = { st, phase: 'deal', deal: 0, names: game.names, know: game.know, kinds, mem: B.makeMems(st, kinds, game.know) };
     say('new_game', true); refresh(); startDeal();
   };
+  // after the game: review built only from the record (secret details were kept but never shown during play)
+  const REVIEW_CFG = { nest: D.NEST, weight: D.CROWS, typeName: t => EGG[t][0], posName: i => eggName(i), roleName: { bad: '烏鴉', good: '麻雀' },
+    bad: 'crow', badWin: 'crows', kinds: { peek: 'peek', swap: 'swap', reveal: 'reveal', claim: 'claim' }, badThing: '烏鴉蛋', nestName: '雀巢', markName: '塊葉仔',
+    goodSide: '麻雀', badSide: '烏鴉', verbPeek: '偷睇', verbSwap: '換蛋', verbReveal: '翻', clock,
+    result: st => `雀巢翻出 ${D.crowsInNest(st)} 隻烏鴉。` };
+  function openReview() {
+    if (!game || !game.st.over || !window.GAME_REVIEW) return;
+    $('#reviewBody').innerHTML = window.GAME_REVIEW.build(game.st, game.names, REVIEW_CFG).html;
+    $('#reviewDlg').showModal();
+  }
+  $('#overReview').onclick = () => { $('#over').close(); openReview(); };
+  $('#reviewClose').onclick = () => { $('#reviewDlg').close(); if (game && game.st.over) $('#over').showModal(); };
   $('#overBoard').onclick = () => { $('#over').close(); game.reveal = true; refresh(); };
   $('#overSetup').onclick = () => { $('#over').close(); openSetup(); };
   $('#setup').addEventListener('cancel', e => { if (!game) e.preventDefault(); });
